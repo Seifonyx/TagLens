@@ -32,14 +32,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if library.isAuthorized {
-                TabView {
-                    LibraryView()
-                        .tabItem { Label("Library", systemImage: "photo.on.rectangle") }
-                    TagsView()
-                        .tabItem { Label("Tags", systemImage: "number") }
-                    AlbumsView()
-                        .tabItem { Label("Albums", systemImage: "rectangle.stack") }
-                }
+                MainTabsView()
                 // Make sure everything in a TagLens album has a kept copy (catches failed or interrupted copies).
                 .task(id: library.revision) {
                     let missing = albums.allItemIDs
