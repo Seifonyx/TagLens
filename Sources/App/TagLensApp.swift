@@ -5,12 +5,15 @@ import Photos
 struct TagLensApp: App {
     @StateObject private var library = PhotoLibrary()
     @StateObject private var tagStore = TagStore()
+    @StateObject private var kept = KeptStore()
+    @StateObject private var albums = AlbumStore()
+    @StateObject private var updater = UpdateChecker()
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(library)
-                .environmentObject(tagStore)
+                .withStores(library, tagStore, kept, albums)
+                .environmentObject(updater)
                 .tint(Color.brand)
         }
     }
@@ -22,19 +25,44 @@ extension Color {
 
 struct RootView: View {
     @EnvironmentObject private var library: PhotoLibrary
+    @EnvironmentObject private var kept: KeptStore
+    @EnvironmentObject private var albums: AlbumStore
+    @EnvironmentObject private var updater: UpdateChecker
 
     var body: some View {
-        if library.isAuthorized {
-            TabView {
-                LibraryView()
-                    .tabItem { Label("Library", systemImage: "photo.on.rectangle") }
-                TagsView()
-                    .tabItem { Label("Tags", systemImage: "number") }
-                AlbumsView()
-                    .tabItem { Label("Albums", systemImage: "rectangle.stack") }
+        Group {
+            if library.isAuthorized {
+                TabView {
+                    LibraryView()
+                        .tabItem { Label("Library", systemImage: "photo.on.rectangle") }
+                    TagsView()
+                        .tabItem { Label("Tags", systemImage: "number") }
+                    AlbumsView()
+                        .tabItem { Label("Albums", systemImage: "rectangle.stack") }
+                }
+                // Make sure everything in a TagLens album has a kept copy (catches failed or interrupted copies).
+                .task(id: library.revision) {
+                    let missing = albums.allItemIDs
+                        .filter { !kept.isKept($0) }
+                        .compactMap { library.asset(id: $0) }
+                    if !missing.isEmpty { await kept.keep(missing, manual: false, library: library) }
+                }
+            } else {
+                PermissionView()
             }
-        } else {
-            PermissionView()
+        }
+        .task { await updater.check(silent: true) }
+        .alert("Update Available", isPresented: $updater.promptUpdate) {
+            Button("Install") { updater.installUpdate() }
+            Button("Skip This Version") { updater.skipThisBuild() }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("\(updater.latestName ?? "A new version of TagLens") is ready. LiveContainer will download it and replace the current version.")
+        }
+        .alert("TagLens", isPresented: Binding(get: { kept.lastError != nil }, set: { if !$0 { kept.lastError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(kept.lastError ?? "")
         }
     }
 }

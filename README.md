@@ -19,7 +19,16 @@ runs inside **LiveContainer** (installed through AltStore).
 - **Tags tab**: every tag with its count and a cover photo. Rename (or merge) and delete tags, and
   work through an **Untagged** queue.
 - **Albums tab**: your albums and the system media types (Favorites, Selfies, Screenshots and more).
+- **TagLens albums**: create your own albums (Albums tab → +). TagLens keeps its **own copy** of every
+  photo you add, so it stays in TagLens even if you delete it from the Photos app.
+- **Keep in TagLens**: keep a copy of any photo, even one that isn't in an album (long-press a photo,
+  or use the album button in the viewer). Photos that are only in TagLens show up in the Library and
+  under **Albums → Kept in TagLens**.
+- **Custom order**: drag photos into your own order inside TagLens albums and in each #tag view
+  (⋯ / sort menu → **Edit Order**). You can also sort newest first or oldest first.
 - **Backup**: export your tags as JSON and import them later (Tags tab → ⋯ menu).
+- **Updates**: TagLens checks GitHub for a new version when it opens and offers **Install**. LiveContainer
+  then downloads the new version and replaces the old one. You don't need to move IPA files around.
 
 Tags are stored on the device in `Documents/TagLens-tags.json`. They are never uploaded anywhere.
 
@@ -33,8 +42,12 @@ The app is built in the cloud with GitHub Actions, on a free macOS runner.
    `main`. You can also start it by hand with **Run workflow**.
 3. When the run finishes (about 3–5 minutes), download the **TagLens-ipa** artifact from the run page.
    It's a zip file that contains `TagLens.ipa`.
-4. Optional: push a tag such as `v1.0.0` and the IPA is also attached to a GitHub Release. That gives
-   you a direct download link you can open on your phone.
+4. Every push to `main` also publishes a GitHub Release named `build-<N>`. The release has
+   `TagLens.ipa` and `apps.json`, a source file for LiveContainer and AltStore. The installed app
+   watches these releases for updates.
+
+Latest IPA: `https://github.com/Seifonyx/TagLens/releases/latest/download/TagLens.ipa`
+LiveContainer source: `https://github.com/Seifonyx/TagLens/releases/latest/download/apps.json`
 
 ## Install with LiveContainer
 
@@ -50,6 +63,8 @@ Notes:
   itself. If photo access was denied, turn it on under **Settings → LiveContainer → Photos**.
 - Choose **Full Access** if you want to tag your whole library. With **Limited Access**, use
   **Library → filter menu → Choose More Photos…** to add more photos.
+- Kept copies, albums and tags are stored in TagLens's data folder inside LiveContainer. They're
+  deleted if you remove TagLens from LiveContainer or delete LiveContainer itself.
 - Tags are tied to this device's photo library IDs. A backup restores tags on the same device
   (for example, after you reinstall the app). It won't carry them over to a different phone.
 - You can also install TagLens directly with AltStore or SideStore (it uses an App ID slot), or with

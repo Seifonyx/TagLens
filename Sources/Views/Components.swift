@@ -12,7 +12,43 @@ struct ShareItems: Identifiable {
     let items: [Any]
 }
 
-// MARK: - Thumbnail
+extension View {
+    /// Sheets and full-screen covers get every store explicitly.
+    func withStores(_ library: PhotoLibrary, _ tags: TagStore, _ kept: KeptStore, _ albums: AlbumStore) -> some View {
+        environmentObject(library)
+            .environmentObject(tags)
+            .environmentObject(kept)
+            .environmentObject(albums)
+    }
+}
+
+// MARK: - Thumbnails
+
+/// Square thumbnail for a Photos asset or a TagLens-kept copy.
+struct MediaThumbnail: View {
+    @EnvironmentObject private var kept: KeptStore
+    let item: MediaItem
+    var pixelSize: CGFloat = 320
+
+    var body: some View {
+        switch item {
+        case .asset(let asset):
+            AssetThumbnail(asset: asset, pixelSize: pixelSize)
+        case .kept(let copy):
+            Color(.secondarySystemBackground)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let image = kept.thumbnail(for: copy.id) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: copy.isVideo ? "video" : "photo").foregroundStyle(.secondary)
+                    }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+        }
+    }
+}
 
 struct AssetThumbnail: View {
     @EnvironmentObject private var library: PhotoLibrary

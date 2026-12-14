@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct TagsView: View {
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var tagStore: TagStore
+    @EnvironmentObject private var kept: KeptStore
+    @EnvironmentObject private var albums: AlbumStore
 
     @AppStorage("tagsSortByName") private var sortByName = false
     @State private var search = ""
@@ -16,24 +18,27 @@ struct TagsView: View {
     struct TagRow: Identifiable {
         let name: String
         let count: Int
-        let cover: PHAsset?
+        let cover: MediaItem?
         var id: String { name }
     }
 
-    /// Counts only photos that still exist in the visible library.
+    /// Counts photos that still exist in Photos or that TagLens kept a copy of.
     private var rows: [TagRow] {
         var counts: [String: Int] = [:]
-        var covers: [String: PHAsset] = [:]
-        for asset in library.assets {
-            for tag in tagStore.tagSet(for: asset.localIdentifier) {
+        var covers: [String: (MediaItem, Date)] = [:]
+        for (id, tags) in tagStore.map {
+            guard let item = Resolver.item(id, library: library, kept: kept) else { continue }
+            let date = item.creationDate ?? .distantPast
+            for tag in tags {
                 counts[tag, default: 0] += 1
-                if covers[tag] == nil { covers[tag] = asset }
+                if let existing = covers[tag], existing.1 >= date { continue }
+                covers[tag] = (item, date)
             }
         }
         let needle = TagStore.normalize(search)
         return counts
             .filter { needle == nil || $0.key.contains(needle!) }
-            .map { TagRow(name: $0.key, count: $0.value, cover: covers[$0.key]) }
+            .map { TagRow(name: $0.key, count: $0.value, cover: covers[$0.key]?.0) }
             .sorted { a, b in
                 if sortByName || a.count == b.count { return a.name < b.name }
                 return a.count > b.count
@@ -77,7 +82,7 @@ struct TagsView: View {
                                 rowLabel(row)
                             }
                             .swipeActions {
-                                Button(role: .destructive) { tagStore.deleteTag(row.name) } label: {
+                                Button(role: .destructive) { deleteTag(row.name) } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                                 Button { startRename(row.name) } label: {
@@ -87,7 +92,7 @@ struct TagsView: View {
                             }
                             .contextMenu {
                                 Button { startRename(row.name) } label: { Label("Rename", systemImage: "pencil") }
-                                Button(role: .destructive) { tagStore.deleteTag(row.name) } label: {
+                                Button(role: .destructive) { deleteTag(row.name) } label: {
                                     Label("Delete Tag", systemImage: "trash")
                                 }
                             }
@@ -132,7 +137,7 @@ struct TagsView: View {
                     .autocorrectionDisabled()
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
-                    if let old = renaming { tagStore.rename(old, to: renameText) }
+                    if let old = renaming { renameTag(old) }
                 }
             } message: {
                 Text("If another tag already has this name, the two are merged.")
@@ -168,7 +173,7 @@ struct TagsView: View {
         HStack(spacing: 12) {
             Group {
                 if let cover = row.cover {
-                    AssetThumbnail(asset: cover, pixelSize: 160)
+                    MediaThumbnail(item: cover, pixelSize: 160)
                 } else {
                     Color(.secondarySystemBackground)
                 }
@@ -182,24 +187,20 @@ struct TagsView: View {
         }
     }
 
+    private func deleteTag(_ tag: String) {
+        tagStore.deleteTag(tag)
+        albums.forgetTag(tag)
+    }
+
+    private func renameTag(_ old: String) {
+        guard let new = TagStore.normalize(renameText), new != old else { return }
+        tagStore.rename(old, to: new)
+        albums.renameTag(old, to: new)
+    }
+
     private func startRename(_ tag: String) {
         renameText = tag
         renaming = tag
     }
 }
 
-/// Grid of everything carrying one tag (or nothing, when `tag` is nil).
-struct TagGridScreen: View {
-    @EnvironmentObject private var library: PhotoLibrary
-    @EnvironmentObject private var tagStore: TagStore
-    let tag: String?
-
-    var body: some View {
-        AssetGridView(assets: library.assets.filter { asset in
-            if let tag { return tagStore.tagSet(for: asset.localIdentifier).contains(tag) }
-            return !tagStore.hasTags(asset.localIdentifier)
-        }, emptyTitle: tag == nil ? "All Tagged" : "No Photos", emptyMessage: tag == nil ? "Every item has at least one tag." : "")
-        .navigationTitle(tag.map { "#" + $0 } ?? "Untagged")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}

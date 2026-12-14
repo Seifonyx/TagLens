@@ -21,6 +21,7 @@ enum AssetFilter: String, CaseIterable, Identifiable {
     case screenshots = "Screenshots"
     case tagged = "Tagged"
     case untagged = "Untagged"
+    case kept = "Kept in TagLens"
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ enum AssetFilter: String, CaseIterable, Identifiable {
         case .screenshots: return "camera.viewfinder"
         case .tagged: return "number"
         case .untagged: return "questionmark.square.dashed"
+        case .kept: return "archivebox"
         }
     }
 }
@@ -46,6 +48,27 @@ struct ExifSummary {
     var aperture: Double?
     var exposure: Double?
     var iso: Int?
+
+    init() {}
+
+    init?(source: CGImageSource) {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return nil }
+        let exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
+        make = (tiff[kCGImagePropertyTIFFMake as String] as? String)?.trimmingCharacters(in: .whitespaces)
+        model = (tiff[kCGImagePropertyTIFFModel as String] as? String)?.trimmingCharacters(in: .whitespaces)
+        lens = exif[kCGImagePropertyExifLensModel as String] as? String
+        focalLength = exif[kCGImagePropertyExifFocalLength as String] as? Double
+        focal35 = exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] as? Int
+        aperture = exif[kCGImagePropertyExifFNumber as String] as? Double
+        exposure = exif[kCGImagePropertyExifExposureTime as String] as? Double
+        iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [Int])?.first
+    }
+
+    init?(fileURL: URL) {
+        guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil) else { return nil }
+        self.init(source: source)
+    }
 
     var camera: String? {
         switch (make, model) {
@@ -235,25 +258,35 @@ final class PhotoLibrary: NSObject, ObservableObject {
         options.deliveryMode = .highQualityFormat
         return await withCheckedContinuation { continuation in
             imageManager.requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
-                guard let data,
-                      let source = CGImageSourceCreateWithData(data as CFData, nil),
-                      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
-                else {
+                guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else {
                     continuation.resume(returning: nil)
                     return
                 }
-                let exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
-                let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
-                var s = ExifSummary()
-                s.make = (tiff[kCGImagePropertyTIFFMake as String] as? String)?.trimmingCharacters(in: .whitespaces)
-                s.model = (tiff[kCGImagePropertyTIFFModel as String] as? String)?.trimmingCharacters(in: .whitespaces)
-                s.lens = exif[kCGImagePropertyExifLensModel as String] as? String
-                s.focalLength = exif[kCGImagePropertyExifFocalLength as String] as? Double
-                s.focal35 = exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] as? Int
-                s.aperture = exif[kCGImagePropertyExifFNumber as String] as? Double
-                s.exposure = exif[kCGImagePropertyExifExposureTime as String] as? Double
-                s.iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [Int])?.first
-                continuation.resume(returning: s)
+                continuation.resume(returning: ExifSummary(source: source))
+            }
+        }
+    }
+
+    /// One good-quality image (handler called once), used for kept-copy thumbnails.
+    func thumbnail(for asset: PHAsset, side: CGFloat) async -> UIImage? {
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        return await withCheckedContinuation { continuation in
+            imageManager.requestImage(for: asset, targetSize: CGSize(width: side, height: side),
+                                      contentMode: .aspectFill, options: options) { image, _ in
+                continuation.resume(returning: image)
+            }
+        }
+    }
+
+    nonisolated static func writeResource(_ resource: PHAssetResource, to url: URL) async throws {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = true
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) { error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
             }
         }
     }
@@ -273,13 +306,7 @@ final class PhotoLibrary: NSObject, ObservableObject {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(resource.originalFilename)
-        let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = true
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) { error in
-                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-            }
-        }
+        try await Self.writeResource(resource, to: url)
         return url
     }
 }

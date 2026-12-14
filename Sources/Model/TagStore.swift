@@ -62,6 +62,12 @@ final class TagStore: ObservableObject {
         save()
     }
 
+    func clear(_ id: String) {
+        guard map[id] != nil else { return }
+        map[id] = nil
+        save()
+    }
+
     func deleteTag(_ tag: String) {
         for id in Array(map.keys) {
             map[id]?.remove(tag)

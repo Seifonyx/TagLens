@@ -1,17 +1,25 @@
-name: Build unsigned IPA
+name: Build and release IPA
+
+# Every push to main builds TagLens and publishes it as release "build-<N>".
+# The app checks the latest release on launch and offers a one-tap update through LiveContainer.
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: macos-15
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -21,6 +29,11 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Work out version
+        run: |
+          BASE=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' project.yml | head -1)
+          echo "APP_VERSION=${BASE}.${BUILD_NUMBER}" >> "$GITHUB_ENV"
+
       - name: Build (no code signing)
         run: |
           if ! xcodebuild \
@@ -29,6 +42,8 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             CONFIGURATION_BUILD_DIR="$PWD/build" \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -48,7 +63,39 @@ jobs:
           zip -qry TagLens.ipa Payload
           ls -lh TagLens.ipa
 
-      - name: Upload IPA
+      - name: Write LiveContainer / AltStore source
+        run: |
+          SIZE=$(stat -f%z TagLens.ipa)
+          IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/build-${BUILD_NUMBER}/TagLens.ipa"
+          ICON_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json"
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          jq -n \
+            --arg v "$APP_VERSION" --arg b "$BUILD_NUMBER" --arg url "$IPA_URL" --arg icon "$ICON_URL" \
+            --arg src "$SOURCE_URL" --arg date "$DATE" --arg dev "$GITHUB_REPOSITORY_OWNER" --argjson size "$SIZE" \
+            '{
+              name: "TagLens",
+              identifier: "io.github.taglens.source",
+              sourceURL: $src,
+              apps: [{
+                name: "TagLens",
+                bundleIdentifier: "io.github.taglens.app",
+                developerName: $dev,
+                subtitle: "Organize your photos with #tags",
+                localizedDescription: "Tag your photo library with #hashtags, build albums TagLens keeps copies of, and arrange photos in your own order.",
+                iconURL: $icon,
+                tintColor: "F56B29",
+                version: $v,
+                versionDate: $date,
+                downloadURL: $url,
+                size: $size,
+                versions: [{ version: $v, buildVersion: $b, date: $date, downloadURL: $url, size: $size, minOSVersion: "16.0" }]
+              }],
+              news: []
+            }' > apps.json
+          cat apps.json
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: TagLens-ipa
@@ -61,8 +108,14 @@ jobs:
           name: xcodebuild-log
           path: xcodebuild.log
 
-      - name: Attach IPA to release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: TagLens.ipa
+          tag_name: build-${{ github.run_number }}
+          name: TagLens ${{ env.APP_VERSION }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: ${{ github.event.head_commit.message }}
+          files: |
+            TagLens.ipa
+            apps.json

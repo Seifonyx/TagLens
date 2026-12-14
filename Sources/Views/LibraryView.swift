@@ -4,17 +4,21 @@ import Photos
 struct LibraryView: View {
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var tagStore: TagStore
+    @EnvironmentObject private var albums: AlbumStore
+    @EnvironmentObject private var kept: KeptStore
+    @EnvironmentObject private var updater: UpdateChecker
 
     @AppStorage("libraryFilter") private var filterRaw = AssetFilter.all.rawValue
     @AppStorage("newestFirst") private var newestFirst = true
     @AppStorage("gridColumns") private var columnCount = 4
     @State private var query = ""
+    @State private var showSettings = false
 
     private var filter: AssetFilter { AssetFilter(rawValue: filterRaw) ?? .all }
 
     var body: some View {
         NavigationStack {
-            AssetGridView(assets: filteredAssets,
+            MediaGridView(items: filteredItems,
                           emptyTitle: query.isEmpty ? "Nothing Here" : "No Matches",
                           emptyMessage: query.isEmpty
                             ? "No items match the \(filter.rawValue.lowercased()) filter."
@@ -30,6 +34,7 @@ struct LibraryView: View {
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) { optionsMenu }
                 }
+                .sheet(isPresented: $showSettings) { SettingsView().environmentObject(updater).environmentObject(kept).environmentObject(albums).environmentObject(tagStore) }
         }
     }
 
@@ -50,6 +55,8 @@ struct LibraryView: View {
                 Text("5 Columns").tag(5)
                 Text("6 Columns").tag(6)
             }
+            Divider()
+            Button { showSettings = true } label: { Label("Settings & Updates", systemImage: "gearshape") }
             if library.status == .limited {
                 Divider()
                 Button {
@@ -67,23 +74,42 @@ struct LibraryView: View {
 
     // MARK: Filtering
 
-    private var filteredAssets: [PHAsset] {
+    /// Photos library plus anything only TagLens still has, newest first.
+    private var allItems: [MediaItem] {
+        let keptOnly = kept.sortedItems.filter { library.asset(id: $0.id) == nil }
+        let assets = library.assets
+        if keptOnly.isEmpty { return assets.map(MediaItem.asset) }
+        var result: [MediaItem] = []
+        result.reserveCapacity(assets.count + keptOnly.count)
+        var i = 0, j = 0
+        while i < assets.count || j < keptOnly.count {
+            let takeAsset: Bool
+            if i == assets.count { takeAsset = false }
+            else if j == keptOnly.count { takeAsset = true }
+            else { takeAsset = (assets[i].creationDate ?? .distantPast) >= (keptOnly[j].creationDate ?? .distantPast) }
+            if takeAsset { result.append(.asset(assets[i])); i += 1 } else { result.append(.kept(keptOnly[j])); j += 1 }
+        }
+        return result
+    }
+
+    private var filteredItems: [MediaItem] {
         let terms = TagStore.parse(query)
-        var result = library.assets.filter { matches($0, terms: terms) }
+        var result = allItems.filter { matches($0, terms: terms) }
         if !newestFirst { result.reverse() }
         return result
     }
 
-    private func matches(_ asset: PHAsset, terms: [String]) -> Bool {
-        let id = asset.localIdentifier
+    private func matches(_ item: MediaItem, terms: [String]) -> Bool {
+        let id = item.id
         switch filter {
         case .all: break
-        case .photos: if asset.mediaType != .image { return false }
-        case .videos: if asset.mediaType != .video { return false }
-        case .favorites: if !asset.isFavorite { return false }
-        case .screenshots: if !asset.mediaSubtypes.contains(.photoScreenshot) { return false }
+        case .photos: if item.isVideo { return false }
+        case .videos: if !item.isVideo { return false }
+        case .favorites: if !item.isFavorite { return false }
+        case .screenshots: if !item.isScreenshot { return false }
         case .tagged: if !tagStore.hasTags(id) { return false }
         case .untagged: if tagStore.hasTags(id) { return false }
+        case .kept: if !kept.isKept(id) { return false }
         }
         guard !terms.isEmpty else { return true }
         let tags = tagStore.tagSet(for: id)

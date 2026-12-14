@@ -6,9 +6,11 @@ import CoreLocation
 struct InfoSheet: View {
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var tagStore: TagStore
+    @EnvironmentObject private var kept: KeptStore
+    @EnvironmentObject private var albums: AlbumStore
     @Environment(\.dismiss) private var dismiss
 
-    let asset: PHAsset
+    let item: MediaItem
 
     @State private var exif: ExifSummary?
     @State private var fileName: String?
@@ -27,14 +29,14 @@ struct InfoSheet: View {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(fileName ?? "—").font(.headline)
-                        Text("\(Format.day(asset.creationDate)) at \(Format.time(asset.creationDate))")
+                        Text("\(Format.day(item.creationDate)) at \(Format.time(item.creationDate))")
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
                 }
 
                 Section {
-                    let tags = tagStore.tags(for: asset.localIdentifier)
+                    let tags = tagStore.tags(for: item.id)
                     if tags.isEmpty {
                         Text("No tags yet").foregroundStyle(.secondary)
                     } else {
@@ -48,6 +50,12 @@ struct InfoSheet: View {
                     Text("Tags")
                 }
 
+                Section("Storage") {
+                    row("Stored In", storageDescription)
+                    let names = albums.albums.filter { $0.itemIDs.contains(item.id) }.map(\.name)
+                    if !names.isEmpty { row("TagLens Albums", names.joined(separator: ", ")) }
+                }
+
                 if let exif, exif.camera != nil || exif.settingsLine != nil {
                     Section("Camera") {
                         if let camera = exif.camera { row("Device", camera) }
@@ -58,16 +66,13 @@ struct InfoSheet: View {
 
                 Section("Details") {
                     row("Type", typeDescription)
-                    row("Dimensions", "\(asset.pixelWidth) × \(asset.pixelHeight)")
-                    row("Resolution", String(format: "%.1f MP", Double(asset.pixelWidth * asset.pixelHeight) / 1_000_000))
-                    if asset.mediaType == .video { row("Duration", Format.duration(asset.duration)) }
+                    row("Dimensions", "\(item.pixelWidth) × \(item.pixelHeight)")
+                    row("Resolution", String(format: "%.1f MP", Double(item.pixelWidth * item.pixelHeight) / 1_000_000))
+                    if item.isVideo { row("Duration", Format.duration(item.duration)) }
                     if let fileSize { row("File Size", Format.bytes(fileSize)) }
-                    if let modified = asset.modificationDate, modified != asset.creationDate {
-                        row("Modified", "\(Format.day(modified)) \(Format.time(modified))")
-                    }
                 }
 
-                if let location = asset.location {
+                if let location = item.location {
                     Section("Location") {
                         Map(coordinateRegion: .constant(MKCoordinateRegion(center: location.coordinate,
                                                                            latitudinalMeters: 1500,
@@ -94,7 +99,7 @@ struct InfoSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .sheet(isPresented: $editingTags) {
-                TagEditorView(ids: [asset.localIdentifier]).environmentObject(tagStore)
+                TagEditorView(ids: [item.id]).environmentObject(tagStore)
             }
         }
         .task { await load() }
@@ -108,7 +113,16 @@ struct InfoSheet: View {
         }
     }
 
+    private var storageDescription: String {
+        switch (item.asset != nil, kept.isKept(item.id)) {
+        case (true, true): return "Photos + TagLens copy"
+        case (true, false): return "Photos library"
+        default: return "TagLens only"
+        }
+    }
+
     private var typeDescription: String {
+        guard let asset = item.asset else { return item.isVideo ? "Video" : "Photo" }
         let sub = asset.mediaSubtypes
         if sub.contains(.photoScreenshot) { return "Screenshot" }
         if sub.contains(.photoLive) { return "Live Photo" }
@@ -116,21 +130,25 @@ struct InfoSheet: View {
         if sub.contains(.photoDepthEffect) { return "Portrait" }
         if sub.contains(.videoHighFrameRate) { return "Slo-mo Video" }
         if sub.contains(.videoTimelapse) { return "Time-lapse" }
-        switch asset.mediaType {
-        case .video: return "Video"
-        case .audio: return "Audio"
-        default: return "Photo"
-        }
+        return asset.mediaType == .video ? "Video" : "Photo"
     }
 
     private func load() async {
-        if let resource = PhotoLibrary.primaryResource(for: asset) {
-            fileName = resource.originalFilename
-            // "fileSize" is a long-standing, widely used key on PHAssetResource.
-            if let size = resource.value(forKey: "fileSize") as? Int64 { fileSize = size }
-            else if let size = resource.value(forKey: "fileSize") as? Int { fileSize = Int64(size) }
+        switch item {
+        case .asset(let asset):
+            if let resource = PhotoLibrary.primaryResource(for: asset) {
+                fileName = resource.originalFilename
+                // "fileSize" is a long-standing, widely used key on PHAssetResource.
+                if let size = resource.value(forKey: "fileSize") as? Int64 { fileSize = size }
+                else if let size = resource.value(forKey: "fileSize") as? Int { fileSize = Int64(size) }
+            }
+        case .kept(let copy):
+            fileName = copy.fileName
+            let url = kept.fileURL(for: copy)
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize { fileSize = Int64(size) }
         }
-        if let location = asset.location,
+
+        if let location = item.location,
            let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first {
             let parts = [placemark.name, placemark.locality, placemark.administrativeArea, placemark.country]
                 .compactMap { $0 }
@@ -138,6 +156,12 @@ struct InfoSheet: View {
             for part in parts where !unique.contains(part) { unique.append(part) }
             address = unique.joined(separator: ", ")
         }
-        exif = await library.exif(for: asset)
+
+        switch item {
+        case .asset(let asset):
+            exif = await library.exif(for: asset)
+        case .kept(let copy):
+            if !copy.isVideo { exif = ExifSummary(fileURL: kept.fileURL(for: copy)) }
+        }
     }
 }
