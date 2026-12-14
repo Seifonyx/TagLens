@@ -23,8 +23,7 @@ jobs:
 
       - name: Build (no code signing)
         run: |
-          set -o pipefail
-          xcodebuild \
+          if ! xcodebuild \
             -project TagLens.xcodeproj \
             -target TagLens \
             -configuration Release \
@@ -33,8 +32,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tee xcodebuild.log | grep -E "error:|warning: .*TagLens|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/TagLens.app
+            build > xcodebuild.log 2>&1; then
+            echo "::error::xcodebuild failed"
+            grep -E "error:" xcodebuild.log | sort -u | head -50
+            exit 1
+          fi
+          grep -E "warning: .*/Sources/" xcodebuild.log | sort -u | head -30 || true
+          # Make sure the app binary really exists before packaging.
+          test -f build/TagLens.app/TagLens
 
       - name: Package IPA
         run: |
