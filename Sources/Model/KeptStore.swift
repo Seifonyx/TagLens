@@ -127,6 +127,19 @@ final class KeptStore: ObservableObject {
         save()
     }
 
+    /// Screenshot mode only: stores a synthetic image as a TagLens-only copy.
+    func addDemo(id: String, image: UIImage, date: Date) {
+        let folder = folderURL(for: id)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let data = image.jpegData(compressionQuality: 0.85) else { return }
+        try? data.write(to: folder.appendingPathComponent("demo.jpg"))
+        try? data.write(to: folder.appendingPathComponent(Self.thumbName))
+        items[id] = KeptItem(id: id, fileName: "demo.jpg", isVideo: false, creationDate: date,
+                             pixelWidth: Int(image.size.width), pixelHeight: Int(image.size.height),
+                             duration: 0, latitude: nil, longitude: nil, manual: false, keptAt: Date())
+        save()
+    }
+
     func removeCopy(_ id: String) {
         try? FileManager.default.removeItem(at: folderURL(for: id))
         thumbCache.removeObject(forKey: id as NSString)

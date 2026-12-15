@@ -115,11 +115,15 @@ final class PhotoLibrary: NSObject, ObservableObject {
     private var byID: [String: PHAsset] = [:]
     private var reloadTask: Task<Void, Never>?
 
-    var isAuthorized: Bool { status == .authorized || status == .limited }
+    /// CI screenshot mode runs without Photos access (iOS 18 simulators can't pre-grant it).
+    static let demoMode = UserDefaults.standard.bool(forKey: "TagLensDemo")
+
+    var isAuthorized: Bool { Self.demoMode || status == .authorized || status == .limited }
 
     override init() {
         status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         super.init()
+        if Self.demoMode { return }
         PHPhotoLibrary.shared().register(self)
         if isAuthorized { reload() }
     }
