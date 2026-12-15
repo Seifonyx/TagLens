@@ -46,9 +46,17 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
           xcrun simctl addmedia "$UDID" demo-photos/*.jpg
           xcrun simctl install "$UDID" simbuild/Debug-iphonesimulator/TagLens.app
-          xcrun simctl privacy "$UDID" grant all io.github.taglens.app
-          xcrun simctl privacy "$UDID" grant photos io.github.taglens.app || true
-          xcrun simctl privacy "$UDID" grant photos-add io.github.taglens.app || true
+          xcrun simctl privacy "$UDID" grant all io.github.taglens.app || true
+          # iOS 18 simulators ignore "grant photos" (they leave add-only), so write full access into TCC.
+          xcrun simctl shutdown "$UDID"
+          TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
+          sqlite3 "$TCC" ".schema access" | head -5
+          sqlite3 "$TCC" "DELETE FROM access WHERE client='io.github.taglens.app' AND service='kTCCServicePhotos';"
+          sqlite3 "$TCC" "INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServicePhotos','io.github.taglens.app',0,2,2,1,0);"
+          sqlite3 "$TCC" "SELECT service, client, auth_value FROM access WHERE client='io.github.taglens.app';"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
 
       - name: Capture
         run: |
