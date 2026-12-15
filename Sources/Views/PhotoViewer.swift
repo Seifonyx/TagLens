@@ -83,7 +83,10 @@ struct PhotoViewer: View {
             TagEditorView(ids: targets.ids).environmentObject(tagStore)
         }
         .sheet(item: $albumTargets) { targets in
-            AddToAlbumSheet(ids: targets.ids).withStores(library, tagStore, kept, albums)
+            AddToAlbumSheet(ids: targets.ids, moveOut: targets.moveOut) { ids in
+                if targets.moveOut, let id = ids.first, let asset = library.asset(id: id) { moveOut(asset) }
+            }
+            .withStores(library, tagStore, kept, albums)
         }
         .sheet(item: $shareItems) { share in
             ActivityView(items: share.items)
@@ -226,6 +229,12 @@ struct PhotoViewer: View {
                 Button("Remove from “\(album.name)”") { removeFromAlbum(item.id, albumID: albumID) }
             }
             if let asset = item.asset {
+                if !kept.isKept(item.id) {
+                    Button("Keep in TagLens, Delete from Photos") { moveOut(asset) }
+                }
+                Button("Move to Album, Delete from Photos") {
+                    albumTargets = AlbumTargets(ids: [item.id], moveOut: true)
+                }
                 Button(kept.isKept(item.id) ? "Delete from Photos (TagLens keeps a copy)" : "Delete from Photos",
                        role: .destructive) { deleteFromPhotos(asset) }
             } else {
@@ -281,6 +290,18 @@ struct PhotoViewer: View {
                 items[i] = .kept(copy)          // still viewable from TagLens's copy
             } else {
                 removeCurrent(id)
+            }
+        }
+    }
+
+    /// Copy into TagLens first; delete from Photos only once the copy exists. The viewer then shows the copy.
+    private func moveOut(_ asset: PHAsset) {
+        Task {
+            await kept.keep([asset], manual: true, library: library)
+            if kept.isKept(asset.localIdentifier) {
+                deleteFromPhotos(asset)
+            } else {
+                message = "TagLens couldn’t copy this item, so it was left in Photos."
             }
         }
     }

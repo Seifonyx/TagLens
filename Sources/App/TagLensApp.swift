@@ -71,7 +71,7 @@ struct PermissionView: View {
                 Sprockets(height: 14).padding(.horizontal, -24)
                 EdgeText("TagLens · Roll 01", large: true).padding(.top, 22)
                 Text("Load your library")
-                    .font(.marker(40, relativeTo: .largeTitle))
+                    .font(.display(.largeTitle))
                     .foregroundStyle(.white)
                     .padding(.top, 8)
                 Text("Tag photos with #hashtags, sort them into albums in your own order, and keep copies that survive deleting from Photos. Everything stays on this iPhone.")

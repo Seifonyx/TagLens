@@ -210,7 +210,7 @@ struct ArrangeAlbumsSheet: View {
             List {
                 ForEach(albums.albums) { album in
                     HStack {
-                        Text(album.name).font(.marker(20, relativeTo: .headline))
+                        Text(album.name).font(.display(.headline))
                         Spacer()
                         Text(EdgeFormat.frames(album.itemIDs.count))
                             .font(.system(.footnote, design: .monospaced))
@@ -430,7 +430,7 @@ struct LibraryPickerSheet: View {
                         let chosen = selection.contains(id)
                         AssetThumbnail(asset: asset)
                             .overlay { if chosen { Color.black.opacity(0.18) } }
-                            .overlay { GreaseCircle(circled: chosen, seed: id.hashValue) }
+                            .overlay { SelectionMark(selected: chosen) }
                             .overlay(alignment: .bottomLeading) {
                                 if already {
                                     EdgeText("In album")
@@ -474,6 +474,10 @@ struct AddToAlbumSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let ids: [String]
+    /// Shown as "Move to Album": the caller deletes from Photos once copies exist.
+    var moveOut = false
+    /// Called with the ids after they're added and copied into TagLens.
+    var onKept: ([String]) -> Void = { _ in }
     @State private var newName = ""
 
     var body: some View {
@@ -490,7 +494,9 @@ struct AddToAlbumSheet: View {
                         .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 } footer: {
-                    Text("TagLens keeps a copy of everything in its albums, even if you later delete it from Photos.")
+                    Text(moveOut
+                         ? "TagLens copies these into the album first, then deletes them from Photos. They stay in TagLens."
+                         : "TagLens keeps a copy of everything in its albums, even if you later delete it from Photos.")
                 }
 
                 if !albums.albums.isEmpty {
@@ -513,7 +519,8 @@ struct AddToAlbumSheet: View {
                     }
                 }
             }
-            .navigationTitle(ids.count == 1 ? "Add to Album" : "Add \(ids.count) to Album")
+            .navigationTitle(moveOut ? (ids.count == 1 ? "Move to Album" : "Move \(ids.count) to Album")
+                                     : (ids.count == 1 ? "Add to Album" : "Add \(ids.count) to Album"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -525,7 +532,12 @@ struct AddToAlbumSheet: View {
     private func add(to albumID: UUID) {
         albums.add(ids, to: albumID)
         let assets = ids.compactMap { library.asset(id: $0) }
-        Task { await kept.keep(assets, manual: false, library: library) }
+        let picked = ids
+        let done = onKept
+        Task {
+            await kept.keep(assets, manual: false, library: library)
+            done(picked)
+        }
         dismiss()
     }
 }

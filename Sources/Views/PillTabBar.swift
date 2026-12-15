@@ -38,12 +38,12 @@ struct PillTabBar: View {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selection = tab }
                 } label: {
                     Image(systemName: tab.icon)
-                        .font(.system(size: 21, weight: .light))
+                        .font(.system(size: 19, weight: .light))
                         .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .frame(width: 74, height: 46)
+                        .frame(width: 62, height: 34)
                         .background {
                             if selected {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
                                     .fill(Color.primary.opacity(0.11))
                                     .matchedGeometryEffect(id: "pill", in: pill)
                             }
@@ -57,8 +57,8 @@ struct PillTabBar: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.top, 5)
+        .padding(.bottom, -6)
         .background {
             // Content fades out under the bar instead of a hard edge or divider.
             Color.paper

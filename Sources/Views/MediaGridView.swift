@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct AlbumTargets: Identifiable {
     let id = UUID()
     let ids: [String]
+    /// After adding (and copying), delete the originals from Photos.
+    var moveOut = false
 }
 
 /// The contact sheet: frames on the black rebate, grease-pencil selection, batch actions,
@@ -130,7 +132,10 @@ struct MediaGridView: View {
             TagEditorView(ids: targets.ids).environmentObject(tagStore)
         }
         .sheet(item: $albumTargets) { targets in
-            AddToAlbumSheet(ids: targets.ids).withStores(library, tagStore, kept, albums)
+            AddToAlbumSheet(ids: targets.ids, moveOut: targets.moveOut) { ids in
+                if targets.moveOut { moveOut(ids) }
+            }
+            .withStores(library, tagStore, kept, albums)
         }
         .confirmationDialog("Delete permanently?",
                             isPresented: Binding(get: { !pendingPermanentDelete.isEmpty },
@@ -160,7 +165,7 @@ struct MediaGridView: View {
             .padding(.bottom, 8)
 
             Text(emptyTitle)
-                .font(.marker(26, relativeTo: .title2))
+                .font(.display(.title2))
                 .foregroundStyle(.white)
             if !emptyMessage.isEmpty {
                 Text(emptyMessage)
@@ -191,17 +196,17 @@ struct MediaGridView: View {
             .overlay(alignment: .bottom) { badges(for: item, number: number) }
             .overlay(alignment: .topTrailing) {
                 if tagStore.hasTags(id), !selecting {
-                    Text("#")
-                        .font(.marker(15, relativeTo: .caption))
-                        .foregroundStyle(Color.greaseMark)
-                        .shadow(color: .black.opacity(0.7), radius: 1.5, x: 0, y: 1)
-                        .padding(.horizontal, 5)
-                        .padding(.top, 1)
+                    Image(systemName: "number")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .frame(width: 17, height: 17)
+                        .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .padding(5)
                         .accessibilityLabel("Tagged")
                 }
             }
-            .overlay { if selecting && isSelected { Color.black.opacity(0.22) } }
-            .overlay { if selecting { GreaseCircle(circled: isSelected, seed: number) } }
+            .overlay { if selecting && isSelected { Color.black.opacity(0.15) } }
+            .overlay { if selecting { SelectionMark(selected: isSelected) } }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
         if let onMove {
@@ -285,6 +290,15 @@ struct MediaGridView: View {
         if albumID != nil {
             Button { removeFromAlbum([id]) } label: { Label("Remove from Album", systemImage: "rectangle.stack.badge.minus") }
         }
+        if item.asset != nil {
+            Divider()
+            Button { moveOut([id]) } label: {
+                Label("Keep in TagLens, Delete from Photos", systemImage: "archivebox.circle")
+            }
+            Button { albumTargets = AlbumTargets(ids: [id], moveOut: true) } label: {
+                Label("Move to Album, Delete from Photos", systemImage: "rectangle.stack.badge.plus")
+            }
+        }
         Divider()
         if let asset = item.asset {
             Button(role: .destructive) { library.delete([asset]) } label: {
@@ -306,8 +320,8 @@ struct MediaGridView: View {
         return VStack(spacing: 0) {
             Rectangle().fill(Color.paperRule).frame(height: 1)
             HStack(alignment: .center, spacing: 4) {
-                Text(none ? "Circle frames" : "\(selection.count) circled")
-                    .font(.marker(19, relativeTo: .headline))
+                Text(none ? "Select items" : "\(selection.count) selected")
+                    .font(.display(.headline))
                     .foregroundStyle(none ? Color.secondary : Color.grease)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -331,6 +345,12 @@ struct MediaGridView: View {
                         }
                     }
                     if !assets.isEmpty {
+                        Button { moveOut(assets.map(\.localIdentifier)) } label: {
+                            Label("Keep in TagLens, Delete from Photos", systemImage: "archivebox.circle")
+                        }
+                        Button { albumTargets = AlbumTargets(ids: assets.map(\.localIdentifier), moveOut: true) } label: {
+                            Label("Move to Album, Delete from Photos", systemImage: "rectangle.stack.badge.plus")
+                        }
                         Button(role: .destructive) {
                             library.delete(assets) { ok in
                                 if ok { endSelection() }
@@ -368,6 +388,15 @@ struct MediaGridView: View {
     private func keep(_ assets: [PHAsset]) {
         guard !assets.isEmpty else { return }
         Task { await kept.keep(assets, manual: true, library: library) }
+    }
+
+    /// Copies into TagLens, then deletes from Photos. The items stay in this grid as TagLens copies.
+    private func moveOut(_ ids: [String]) {
+        let assets = ids.compactMap { library.asset(id: $0) }
+        guard !assets.isEmpty else { return }
+        Task {
+            if await kept.moveOutOfPhotos(assets, library: library) { endSelection() }
+        }
     }
 
     private func removeFromAlbum(_ ids: [String]) {

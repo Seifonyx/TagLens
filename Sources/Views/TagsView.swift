@@ -55,7 +55,7 @@ struct TagsView: View {
                         } label: {
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Untagged").font(.marker(22, relativeTo: .title3))
+                                    Text("Untagged").font(.display(.title3))
                                     Text("Work through these to organize your whole library.")
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
@@ -101,8 +101,8 @@ struct TagsView: View {
             .overlay {
                 if rows.isEmpty && search.isEmpty {
                     VStack(spacing: 10) {
-                        Text("#").font(.marker(64, relativeTo: .largeTitle)).foregroundStyle(Color.grease)
-                        Text("No tags yet").font(.marker(26, relativeTo: .title2))
+                        Text("#").font(.display(.largeTitle)).foregroundStyle(Color.grease)
+                        Text("No tags yet").font(.display(.title2))
                         Text("Open a photo and tap # to tag it, or tap Select in the Library to tag many at once.")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)

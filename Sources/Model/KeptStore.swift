@@ -127,6 +127,21 @@ final class KeptStore: ObservableObject {
         save()
     }
 
+    /// "Delete from Photos, keep in TagLens": copies first, confirms each copy exists, and only then
+    /// deletes those originals from Photos. Anything that failed to copy stays in Photos.
+    @discardableResult
+    func moveOutOfPhotos(_ assets: [PHAsset], library: PhotoLibrary) async -> Bool {
+        await keep(assets, manual: true, library: library)
+        let safe = assets.filter { isKept($0.localIdentifier) }
+        if safe.count < assets.count {
+            lastError = "\(assets.count - safe.count) item(s) couldn’t be copied into TagLens, so they were left in Photos."
+        }
+        guard !safe.isEmpty else { return false }
+        return await withCheckedContinuation { continuation in
+            library.delete(safe) { continuation.resume(returning: $0) }
+        }
+    }
+
     /// Screenshot mode only: stores a synthetic image as a TagLens-only copy.
     func addDemo(id: String, image: UIImage, date: Date) {
         let folder = folderURL(for: id)

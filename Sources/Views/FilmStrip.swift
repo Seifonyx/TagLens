@@ -91,7 +91,7 @@ struct RollRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.marker(25, relativeTo: .title2))
+                    .font(.display(.title2))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -119,7 +119,7 @@ struct NewRollRow: View {
                 .font(.title3.weight(.semibold))
             VStack(alignment: .leading, spacing: 2) {
                 Text("New album")
-                    .font(prominent ? .marker(24, relativeTo: .title2) : .headline)
+                    .font(prominent ? .display(.title2) : .headline)
                 if prominent {
                     Text("Albums keep their own copies, in the order you arrange.")
                         .font(.footnote)
