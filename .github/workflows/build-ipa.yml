@@ -108,6 +108,9 @@ jobs:
           name: xcodebuild-log
           path: xcodebuild.log
 
+      - name: Release notes
+        run: git log -1 --format=%B | sed 's/^\xEF\xBB\xBF//' | grep -vi '^co-authored-by' > notes.md || true
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -115,7 +118,7 @@ jobs:
           name: TagLens ${{ env.APP_VERSION }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          body: ${{ github.event.head_commit.message }}
+          body_path: notes.md
           files: |
             TagLens.ipa
             apps.json

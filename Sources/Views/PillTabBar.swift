@@ -61,15 +61,9 @@ struct PillTabBar: View {
         .padding(.bottom, 2)
         .background {
             // Content fades out under the bar instead of a hard edge or divider.
-            Color(.systemBackground)
+            Color.paper
                 .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) {
-                    LinearGradient(colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: 22)
-                        .offset(y: -22)
-                        .allowsHitTesting(false)
-                }
+                .overlay(alignment: .top) { Rectangle().fill(Color.paperRule).frame(height: 1) }
         }
     }
 }
@@ -91,6 +85,9 @@ struct MainTabsView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             PillTabBar(selection: selection)
+        }
+        .onAppear {
+            if let tab = DemoSeed.initialTab { tabRaw = tab }
         }
     }
 

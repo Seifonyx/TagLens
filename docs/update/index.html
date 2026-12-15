@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Update TagLens</title>
+<style>
+  :root { --rebate: #0E0E0D; --amber: #C9A227; --grease: #E5482B; --paper: #F7F6F2; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--rebate); color: var(--paper); }
+  body {
+    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    min-height: 100svh; display: flex; flex-direction: column; justify-content: center;
+    padding: max(32px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom));
+  }
+  ::selection { background: var(--grease); color: #fff; }
+  .strip {
+    height: 22px; margin: 0 -24px 28px;
+    background:
+      radial-gradient(circle at 50% 50%, #3a3936 0 3.5px, transparent 4px) 0 0 / 18px 22px repeat-x,
+      var(--rebate);
+    border-top: 1px solid #262522; border-bottom: 1px solid #262522;
+  }
+  .edge { font: 600 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--amber);
+          letter-spacing: .08em; font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.02em; }
+  p { margin: 0 0 14px; color: #CFCCC4; max-width: 34ch; }
+  .install {
+    display: block; text-align: center; text-decoration: none; margin: 26px 0 14px;
+    background: var(--grease); color: #fff; font-weight: 650; font-size: 18px;
+    padding: 16px 20px; border-radius: 14px;
+  }
+  .install:active { transform: scale(.98); }
+  .install:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+  .note { font-size: 14px; color: #9D9A92; }
+  .fallback { color: var(--amber); }
+  ol { margin: 8px 0 0; padding-left: 20px; color: #CFCCC4; font-size: 15px; }
+  li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+  <div class="strip" aria-hidden="true"></div>
+  <div class="edge" id="edge">TAGLENS · UPDATE</div>
+  <h1 id="title">Handing the update to LiveContainer</h1>
+  <p>TagLens closed itself so LiveContainer is free to install the new version. Tap below if LiveContainer doesn’t open on its own.</p>
+
+  <a class="install" id="install" href="#">Install in LiveContainer</a>
+  <p class="note">LiveContainer will download the new TagLens and replace the old one. Your tags, albums and kept photos stay in TagLens’s data folder.</p>
+
+  <p class="note" style="margin-top:22px">If LiveContainer still says to restart it:</p>
+  <ol>
+    <li>Swipe LiveContainer away in the app switcher.</li>
+    <li>Come back to this page and tap <strong>Install in LiveContainer</strong>.</li>
+  </ol>
+  <p class="note" style="margin-top:18px">Or download the IPA directly: <a class="fallback" id="direct" href="#">TagLens.ipa</a></p>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const fallbackIpa = "https://github.com/Seifonyx/TagLens/releases/latest/download/TagLens.ipa";
+  const ipa = params.get("ipa") || fallbackIpa;
+  const version = params.get("v");
+  if (!/^https:\/\/github\.com\/Seifonyx\/TagLens\/releases\//.test(ipa)) {
+    document.getElementById("title").textContent = "This update link isn’t from TagLens";
+  } else {
+    const target = "livecontainer://install?url=" + encodeURIComponent(ipa);
+    document.getElementById("install").href = target;
+    document.getElementById("direct").href = ipa;
+    if (version) document.getElementById("edge").textContent = "TAGLENS · " + version.toUpperCase();
+    // Give TagLens a moment to finish closing, then hand off.
+    setTimeout(() => { location.href = target; }, 1200);
+  }
+</script>
+</body>
+</html>

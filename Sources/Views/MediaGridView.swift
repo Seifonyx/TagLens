@@ -7,8 +7,8 @@ struct AlbumTargets: Identifiable {
     let ids: [String]
 }
 
-/// Reusable grid: multi-select, batch actions, full-screen viewer, and drag-to-reorder
-/// (when `onMove` is set).
+/// The contact sheet: frames on the black rebate, grease-pencil selection, batch actions,
+/// full-screen viewer, and drag-to-reorder (when `onMove` is set).
 struct MediaGridView: View {
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var tagStore: TagStore
@@ -16,12 +16,18 @@ struct MediaGridView: View {
     @EnvironmentObject private var albums: AlbumStore
 
     let items: [MediaItem]
-    var emptyTitle = "No Photos"
+    var emptyTitle = "No photos"
     var emptyMessage = ""
     /// Set when showing a TagLens album, to offer "Remove from Album".
     var albumID: UUID? = nil
     /// Non-nil turns on reorder mode: (dragged id, id it was dropped onto).
     var onMove: ((String, String) -> Void)? = nil
+    /// Edge print along the top of the sheet.
+    var edgeLeading: String? = nil
+    var edgeTrailing: String? = nil
+    /// Frame numbers carry the custom order.
+    var showFrameNumbers = false
+    var emptyAction: (String, () -> Void)? = nil
 
     @AppStorage("gridColumns") private var columnCount = 4
     @State private var selecting = false
@@ -36,18 +42,33 @@ struct MediaGridView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columnCount), spacing: 2) {
-                ForEach(items) { item in
-                    cell(item)
+            if let edgeLeading, !items.isEmpty {
+                HStack(spacing: 10) {
+                    EdgeText(edgeLeading)
+                    Sprockets(height: 9)
+                    if let edgeTrailing, !edgeTrailing.isEmpty { EdgeText(edgeTrailing) }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+            }
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: columnCount), spacing: 3) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    cell(item, number: index + 1)
                 }
             }
+            .padding(.horizontal, 3)
+
             if !items.isEmpty {
-                Text(summary)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 20)
+                VStack(spacing: 8) {
+                    Sprockets(height: 9)
+                    EdgeText(summary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 18)
             }
         }
+        .background(Color.rebate.ignoresSafeArea(edges: [.bottom, .horizontal]))
         .simultaneousGesture(
             MagnificationGesture().onEnded { scale in
                 withAnimation(.spring(response: 0.3)) {
@@ -57,42 +78,40 @@ struct MediaGridView: View {
             }
         )
         .overlay {
-            if items.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
-                    Text(emptyTitle).font(.title3.bold())
-                    if !emptyMessage.isEmpty {
-                        Text(emptyMessage)
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(32)
-            }
+            if items.isEmpty { emptyState }
         }
-        .safeAreaInset(edge: .top) {
+        .safeAreaInset(edge: .top, spacing: 0) {
             if reordering {
-                Label("Touch and hold a photo, then drag it to a new spot", systemImage: "hand.draw")
-                    .font(.footnote.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(.bar)
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.draw")
+                    Text("Hold a frame, then drag it to its new place")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.edge)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Color.rebate)
+                .overlay(alignment: .bottom) { Rectangle().fill(Color.edge.opacity(0.35)).frame(height: 1) }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if selecting && !reordering { selectionBar }
         }
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if !reordering {
+                    if selecting {
+                        Button(selection.count == items.count ? "None" : "All") {
+                            selection = selection.count == items.count ? [] : Set(items.map(\.id))
+                        }
+                    }
                     Button(selecting ? "Done" : "Select") {
-                        withAnimation {
+                        withAnimation(.easeOut(duration: 0.2)) {
                             selecting.toggle()
                             selection.removeAll()
                         }
                     }
+                    .fontWeight(selecting ? .semibold : .regular)
                     .disabled(items.isEmpty && !selecting)
                 }
             }
@@ -125,38 +144,77 @@ struct MediaGridView: View {
         }
     }
 
+    // MARK: Empty
+
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 3) {
+                ForEach(0..<4, id: \.self) { _ in
+                    Color(white: 0.085).aspectRatio(1, contentMode: .fit).frame(width: 46)
+                }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 6)
+            .overlay(alignment: .top) { Sprockets(height: 6).offset(y: -7) }
+            .overlay(alignment: .bottom) { Sprockets(height: 6).offset(y: 7) }
+            .padding(.bottom, 8)
+
+            Text(emptyTitle)
+                .font(.marker(26, relativeTo: .title2))
+                .foregroundStyle(.white)
+            if !emptyMessage.isEmpty {
+                Text(emptyMessage)
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .frame(maxWidth: 300)
+            }
+            if let emptyAction {
+                Button(action: emptyAction.1) {
+                    Text(emptyAction.0).font(.headline).padding(.horizontal, 10).frame(minHeight: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.greaseFill)
+                .padding(.top, 6)
+            }
+        }
+        .padding(32)
+    }
+
     // MARK: Cell
 
     @ViewBuilder
-    private func cell(_ item: MediaItem) -> some View {
+    private func cell(_ item: MediaItem, number: Int) -> some View {
         let id = item.id
         let isSelected = selection.contains(id)
         let base = MediaThumbnail(item: item, pixelSize: columnCount <= 3 ? 420 : 300)
-            .overlay(alignment: .bottom) { badges(for: item) }
+            .overlay(alignment: .bottom) { badges(for: item, number: number) }
             .overlay(alignment: .topTrailing) {
-                if selecting {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, Color.brand)
-                        .font(.title3)
-                        .shadow(color: .black.opacity(0.4), radius: 2)
-                        .padding(5)
-                } else if tagStore.hasTags(id) {
-                    Image(systemName: "number")
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(.white)
-                        .padding(4)
-                        .background(Circle().fill(Color.brand.opacity(0.9)))
-                        .padding(5)
+                if tagStore.hasTags(id), !selecting {
+                    Text("#")
+                        .font(.marker(15, relativeTo: .caption))
+                        .foregroundStyle(Color.greaseMark)
+                        .shadow(color: .black.opacity(0.7), radius: 1.5, x: 0, y: 1)
+                        .padding(.horizontal, 5)
+                        .padding(.top, 1)
+                        .accessibilityLabel("Tagged")
                 }
             }
-            .overlay {
-                if selecting && isSelected { Color.white.opacity(0.25) }
-            }
+            .overlay { if selecting && isSelected { Color.black.opacity(0.22) } }
+            .overlay { if selecting { GreaseCircle(circled: isSelected, seed: number) } }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
         if let onMove {
             base
-                .opacity(dragging == id ? 0.35 : 1)
+                .overlay(alignment: .topLeading) {
+                    Text("\(number)")
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                        .foregroundStyle(Color.edge)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Color.rebate.opacity(0.85))
+                }
+                .scaleEffect(dragging == id ? 0.92 : 1)
+                .opacity(dragging == id ? 0.4 : 1)
                 .onDrag {
                     dragging = id
                     return NSItemProvider(object: id as NSString)
@@ -167,6 +225,7 @@ struct MediaGridView: View {
                 .onTapGesture {
                     if selecting {
                         if isSelected { selection.remove(id) } else { selection.insert(id) }
+                        UISelectionFeedbackGenerator().selectionChanged()
                     } else {
                         viewer = ViewerContext(items: items, startID: id, albumID: albumID)
                     }
@@ -175,18 +234,37 @@ struct MediaGridView: View {
         }
     }
 
-    private func badges(for item: MediaItem) -> some View {
+    private func badges(for item: MediaItem, number: Int) -> some View {
         HStack(spacing: 4) {
-            if item.isFavorite { Image(systemName: "heart.fill") }
-            if kept.isKept(item.id) { Image(systemName: "archivebox.fill") }
-            if kept.inProgress.contains(item.id) { ProgressView().controlSize(.mini).tint(.white) }
+            if showFrameNumbers && !reordering {
+                Text("\(number)").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Color.edge)
+            }
+            if item.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.white) }
+            if kept.inProgress.contains(item.id) {
+                ProgressView().controlSize(.mini).tint(Color.edge)
+            } else if kept.isKept(item.id) {
+                Image(systemName: item.asset == nil ? "archivebox.fill" : "archivebox")
+                    .foregroundStyle(Color.edge)
+                    .accessibilityLabel(item.asset == nil ? "Only in TagLens" : "Kept")
+            }
             Spacer(minLength: 0)
-            if item.isVideo { Text(Format.duration(item.duration)) }
+            if item.isVideo {
+                Text(Format.duration(item.duration))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+            }
         }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.6), radius: 2)
-        .padding(5)
+        .font(.system(size: 10, weight: .semibold))
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background {
+            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                .opacity(hasBadges(item) ? 1 : 0)
+        }
+    }
+
+    private func hasBadges(_ item: MediaItem) -> Bool {
+        (showFrameNumbers && !reordering) || item.isFavorite || item.isVideo || kept.isKept(item.id) || kept.inProgress.contains(item.id)
     }
 
     @ViewBuilder
@@ -224,29 +302,20 @@ struct MediaGridView: View {
     private var selectedItems: [MediaItem] { items.filter { selection.contains($0.id) } }
 
     private var selectionBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-            HStack(spacing: 22) {
-                Button { tagTargets = TagTargets(ids: Array(selection)) } label: { Image(systemName: "number") }
-                Button { albumTargets = AlbumTargets(ids: Array(selection)) } label: {
-                    Image(systemName: "rectangle.stack.badge.plus")
-                }
-                Button { keep(selectedItems.compactMap(\.asset)) } label: { Image(systemName: "archivebox") }
+        let none = selection.isEmpty
+        return VStack(spacing: 0) {
+            Rectangle().fill(Color.paperRule).frame(height: 1)
+            HStack(alignment: .center, spacing: 4) {
+                Text(none ? "Circle frames" : "\(selection.count) circled")
+                    .font(.marker(19, relativeTo: .headline))
+                    .foregroundStyle(none ? Color.secondary : Color.grease)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer()
-
-                Button(selection.count == items.count ? "None" : "All") {
-                    if selection.count == items.count {
-                        selection.removeAll()
-                    } else {
-                        selection = Set(items.map(\.id))
-                    }
-                }
-                .font(.subheadline)
-
-                Text("\(selection.count)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                BarAction(title: "Tag", systemImage: "number") { tagTargets = TagTargets(ids: Array(selection)) }
+                BarAction(title: "Album", systemImage: "rectangle.stack.badge.plus") { albumTargets = AlbumTargets(ids: Array(selection)) }
+                BarAction(title: "Keep", systemImage: "archivebox") { keep(selectedItems.compactMap(\.asset)) }
 
                 Menu {
                     let assets = selectedItems.compactMap(\.asset)
@@ -274,12 +343,17 @@ struct MediaGridView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    VStack(spacing: 3) {
+                        Image(systemName: "ellipsis").font(.system(size: 19)).frame(height: 22)
+                        Text("More").font(.caption2.weight(.medium))
+                    }
+                    .frame(minWidth: 56, minHeight: 44)
                 }
             }
-            .font(.title3)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .disabled(none)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
         }
         .background(.bar)
     }
@@ -317,9 +391,9 @@ struct MediaGridView: View {
         let videos = items.reduce(0) { $0 + ($1.isVideo ? 1 : 0) }
         let photos = items.count - videos
         var parts: [String] = []
-        if photos > 0 { parts.append("\(photos.formatted()) Photo\(photos == 1 ? "" : "s")") }
-        if videos > 0 { parts.append("\(videos.formatted()) Video\(videos == 1 ? "" : "s")") }
-        return parts.joined(separator: ", ")
+        if photos > 0 { parts.append("\(photos.formatted()) photo\(photos == 1 ? "" : "s")") }
+        if videos > 0 { parts.append("\(videos.formatted()) video\(videos == 1 ? "" : "s")") }
+        return parts.joined(separator: " · ")
     }
 }
 

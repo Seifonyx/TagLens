@@ -13,17 +13,22 @@ struct TagGridScreen: View {
     var body: some View {
         let items = self.items
         MediaGridView(items: items,
-                      emptyTitle: tag == nil ? "All Tagged" : "No Photos",
+                      emptyTitle: tag == nil ? "All tagged" : "No photos",
                       emptyMessage: tag == nil ? "Every item has at least one tag." : "",
-                      onMove: moveHandler(current: items))
+                      onMove: moveHandler(current: items),
+                      edgeLeading: (tag.map { "#" + $0 } ?? "Untagged") + " · " + EdgeFormat.frames(items.count),
+                      showFrameNumbers: tag.map { albums.sort(forTag: $0) == .custom } ?? false)
             .navigationTitle(tag.map { "#" + $0 } ?? "Untagged")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
                     if let tag {
                         if reordering {
                             Button("Done") { reordering = false }.bold()
                         } else {
+                            if items.count > 1 {
+                                Button("Arrange") { startArranging(tag, items: items) }
+                            }
                             sortMenu(tag, items: items)
                         }
                     }
@@ -69,16 +74,17 @@ struct TagGridScreen: View {
                     Label(sort.title, systemImage: sort.icon).tag(sort)
                 }
             }
-            Button {
-                if albums.sort(forTag: tag) != .custom {
-                    albums.setOrder(items.map(\.id), forTag: tag)
-                    albums.setSort(.custom, forTag: tag)
-                }
-                reordering = true
-            } label: { Label("Edit Order", systemImage: "hand.draw") }
-            .disabled(items.count < 2)
         } label: {
-            Image(systemName: "arrow.up.arrow.down.circle")
+            Image(systemName: "arrow.up.arrow.down")
         }
+        .accessibilityLabel("Sort")
+    }
+
+    private func startArranging(_ tag: String, items: [MediaItem]) {
+        if albums.sort(forTag: tag) != .custom {
+            albums.setOrder(items.map(\.id), forTag: tag)
+            albums.setSort(.custom, forTag: tag)
+        }
+        reordering = true
     }
 }

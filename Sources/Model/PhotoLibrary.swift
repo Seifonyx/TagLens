@@ -25,6 +25,14 @@ enum AssetFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var short: String {
+        switch self {
+        case .all: return "All"
+        case .kept: return "Kept"
+        default: return rawValue
+        }
+    }
+
     var icon: String {
         switch self {
         case .all: return "photo.on.rectangle"

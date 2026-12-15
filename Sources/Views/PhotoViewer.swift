@@ -116,11 +116,9 @@ struct PhotoViewer: View {
                         .frame(width: 44, height: 44)
                 }
                 Spacer()
-                VStack(spacing: 2) {
+                VStack(spacing: 3) {
                     Text(Format.day(item.creationDate)).font(.subheadline.weight(.semibold))
-                    Text("\(Format.time(item.creationDate))  ·  \(index + 1) of \(items.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    EdgeText("\(Format.time(item.creationDate)) · FR \(index + 1)/\(items.count)")
                 }
                 Spacer()
                 Button { showInfo = true } label: {
@@ -130,15 +128,19 @@ struct PhotoViewer: View {
                 }
             }
             .padding(.horizontal, 8)
-            .background(.ultraThinMaterial)
+            .padding(.bottom, 4)
+            .background(Color.rebate.opacity(0.9).ignoresSafeArea(edges: .top))
+            .overlay(alignment: .bottom) { Sprockets(height: 8).padding(.horizontal, 8).offset(y: 6) }
 
             if item.asset == nil {
-                Label("Only in TagLens — deleted from Photos", systemImage: "archivebox.fill")
+                Label("Only in TagLens · deleted from Photos", systemImage: "archivebox.fill")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.edge)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(Color.brand.opacity(0.85)))
-                    .padding(.top, 8)
+                    .background(Capsule().fill(Color.rebate.opacity(0.9)))
+                    .overlay(Capsule().strokeBorder(Color.edge.opacity(0.5)))
+                    .padding(.top, 16)
             }
 
             Spacer()
@@ -165,7 +167,7 @@ struct PhotoViewer: View {
                         if let asset = item.asset { library.setFavorite(!asset.isFavorite, for: [asset]) }
                     } label: {
                         Image(systemName: item.isFavorite ? "heart.fill" : "heart")
-                            .foregroundStyle(item.isFavorite ? Color.pink : Color.white)
+                            .foregroundStyle(item.isFavorite ? Color.greaseMark : Color.white)
                     }
                     .disabled(item.asset == nil)
                     Spacer()
@@ -179,8 +181,10 @@ struct PhotoViewer: View {
                 .frame(height: 44)
                 .padding(.horizontal, 28)
             }
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+            .background(Color.rebate.opacity(0.9).ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .top) { Sprockets(height: 8).padding(.horizontal, 8).offset(y: -4) }
         }
         .foregroundStyle(.white)
     }

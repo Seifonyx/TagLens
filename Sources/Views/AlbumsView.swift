@@ -11,23 +11,65 @@ struct AlbumsView: View {
     @State private var creating = false
     @State private var newName = ""
     @State private var showSettings = false
-
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
+    @State private var arranging = false
+    @State private var renamingID: UUID?
+    @State private var renameText = ""
+    @State private var deletingID: UUID?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                tagLensSection
-                photosSection("My Albums in Photos", library.albums.filter { !$0.isSmart })
-                photosSection("Media Types", library.albums.filter(\.isSmart))
+                LazyVStack(alignment: .leading, spacing: 30) {
+                    if albums.albums.isEmpty {
+                        Button { startCreate() } label: { NewRollRow(prominent: true) }
+                            .buttonStyle(.plain)
+                    }
+
+                    ForEach(albums.albums) { album in
+                        NavigationLink {
+                            TagLensAlbumScreen(albumID: album.id)
+                        } label: {
+                            roll(for: album)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button { startRename(album) } label: { Label("Rename", systemImage: "pencil") }
+                            Button { arranging = true } label: { Label("Arrange Albums", systemImage: "arrow.up.arrow.down") }
+                            Divider()
+                            Button(role: .destructive) { deletingID = album.id } label: {
+                                Label("Delete Album", systemImage: "trash")
+                            }
+                        }
+                    }
+
+                    if !albums.albums.isEmpty {
+                        Button { startCreate() } label: { NewRollRow() }
+                            .buttonStyle(.plain)
+                    }
+
+                    NavigationLink { KeptScreen() } label: { keptRoll }
+                        .buttonStyle(.plain)
+
+                    photosSection("In Photos", library.albums.filter { !$0.isSmart })
+                    photosSection("Media Types", library.albums.filter(\.isSmart))
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
+            .background(Color.paper.ignoresSafeArea())
             .navigationTitle("Albums")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    if albums.albums.count > 1 {
+                        Button("Arrange") { arranging = true }
+                    }
                     Button { startCreate() } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New Album")
                 }
             }
             .alert("New Album", isPresented: $creating) {
@@ -37,7 +79,27 @@ struct AlbumsView: View {
             } message: {
                 Text("TagLens keeps its own copy of every photo you add, so they stay here even if you delete them from Photos.")
             }
-            .sheet(isPresented: $showSettings) { SettingsView().environmentObject(updater).environmentObject(kept).environmentObject(albums).environmentObject(tagStore) }
+            .alert("Rename Album", isPresented: Binding(get: { renamingID != nil }, set: { if !$0 { renamingID = nil } })) {
+                TextField("Album name", text: $renameText)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") { if let id = renamingID { albums.rename(id, to: renameText) } }
+            }
+            .confirmationDialog("Delete this album?",
+                                isPresented: Binding(get: { deletingID != nil }, set: { if !$0 { deletingID = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete Album", role: .destructive) {
+                    if let id = deletingID {
+                        let ids = albums.delete(id)
+                        kept.releaseIfUnused(ids, albums: albums, library: library)
+                    }
+                }
+            } message: {
+                Text("Photos stay in your Photos library. Copies of photos you already deleted from Photos stay under Kept in TagLens.")
+            }
+            .sheet(isPresented: $arranging) { ArrangeAlbumsSheet().environmentObject(albums) }
+            .sheet(isPresented: $showSettings) {
+                SettingsView().environmentObject(updater).environmentObject(kept).environmentObject(albums).environmentObject(tagStore)
+            }
         }
     }
 
@@ -46,99 +108,126 @@ struct AlbumsView: View {
         creating = true
     }
 
-    private var tagLensSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("TagLens Albums").font(.title2.bold())
-                Spacer()
-                Button { startCreate() } label: { Label("New", systemImage: "plus") }
-                    .font(.subheadline.weight(.semibold))
-            }
-            .padding(.horizontal)
+    private func startRename(_ album: TagLensAlbum) {
+        renameText = album.name
+        renamingID = album.id
+    }
 
-            LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(albums.albums) { album in
-                    NavigationLink {
-                        TagLensAlbumScreen(albumID: album.id)
-                    } label: {
-                        let items = Resolver.items(album.itemIDs, library: library, kept: kept)
-                        AlbumCardView(title: album.name, count: items.count, cover: album.sort == .custom ? items.first : items.sortedByDate(newestFirst: album.sort == .newest).first)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                NavigationLink {
-                    KeptScreen()
-                } label: {
-                    let first = kept.sortedItems.first
-                    AlbumCardView(title: "Kept in TagLens", count: kept.items.count,
-                                  cover: first.map { Resolver.item($0.id, library: library, kept: kept) ?? .kept($0) },
-                                  systemImage: "archivebox.fill")
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal)
+    private func roll(for album: TagLensAlbum) -> some View {
+        let items = Resolver.items(album.itemIDs, library: library, kept: kept)
+        let shown: [MediaItem]
+        switch album.sort {
+        case .custom: shown = items
+        case .newest: shown = items.sortedByDate(newestFirst: true)
+        case .oldest: shown = items.sortedByDate(newestFirst: false)
         }
-        .padding(.vertical, 8)
+        let keptCount = items.reduce(0) { $0 + (kept.isKept($1.id) ? 1 : 0) }
+        let keptLabel: String
+        if items.isEmpty { keptLabel = "" }
+        else if keptCount == items.count { keptLabel = "All kept" }
+        else { keptLabel = "Kept \(keptCount)/\(items.count)" }
+        return RollRow(title: album.name, items: Array(shown.prefix(4)), total: items.count,
+                       edgeLeading: EdgeFormat.frames(items.count), edgeTrailing: keptLabel)
+    }
+
+    private var keptRoll: some View {
+        let first = kept.sortedItems.prefix(4).map { Resolver.item($0.id, library: library, kept: kept) ?? .kept($0) }
+        let onlyHere = kept.items.filter { library.asset(id: $0.id) == nil }.count
+        return RollRow(title: "Kept in TagLens", items: Array(first), total: kept.items.count,
+                       edgeLeading: EdgeFormat.frames(kept.items.count),
+                       edgeTrailing: onlyHere > 0 ? "\(onlyHere) only here" : "")
     }
 
     @ViewBuilder
     private func photosSection(_ title: String, _ list: [Album]) -> some View {
         if !list.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title).font(.title2.bold()).padding(.horizontal)
-                LazyVGrid(columns: columns, spacing: 18) {
-                    ForEach(list) { album in
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .padding(.bottom, 10)
+                VStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, album in
                         NavigationLink {
                             PhotosAlbumScreen(album: album)
                         } label: {
-                            AlbumCardView(title: album.title, count: album.count, cover: album.keyAsset.map(MediaItem.asset))
+                            PhotosAlbumRow(album: album)
                         }
                         .buttonStyle(.plain)
+                        if index < list.count - 1 {
+                            Rectangle().fill(Color.paperRule).frame(height: 1).padding(.leading, 76)
+                        }
                     }
                 }
-                .padding(.horizontal)
+                .background(Color.paperRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .padding(.vertical, 8)
         }
     }
 }
 
-struct AlbumCardView: View {
-    let title: String
-    let count: Int
-    let cover: MediaItem?
-    var systemImage: String? = nil
+/// A Photos album: a small contact frame, its name, and its count.
+struct PhotosAlbumRow: View {
+    let album: Album
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 12) {
             Group {
-                if let cover {
-                    MediaThumbnail(item: cover, pixelSize: 420)
+                if let key = album.keyAsset {
+                    MediaThumbnail(item: .asset(key), pixelSize: 160)
                 } else {
-                    Color(.secondarySystemBackground)
-                        .aspectRatio(1, contentMode: .fit)
-                        .overlay {
-                            Image(systemName: systemImage ?? "rectangle.stack")
-                                .font(.largeTitle)
-                                .foregroundStyle(.secondary)
-                        }
+                    Color.rebate.aspectRatio(1, contentMode: .fit)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(alignment: .topLeading) {
-                if let systemImage, cover != nil {
-                    Image(systemName: systemImage)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(6)
-                        .background(Circle().fill(Color.brand))
-                        .padding(6)
-                }
-            }
-            Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
-            Text(count.formatted()).font(.caption).foregroundStyle(.secondary)
+            .frame(width: 48, height: 48)
+            .padding(3)
+            .background(Color.rebate)
+            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+
+            Text(album.title)
+                .font(.body)
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(album.count.formatted())
+                .font(.system(.subheadline, design: .monospaced))
+                .foregroundStyle(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Drag albums into the order they appear on the Albums screen.
+struct ArrangeAlbumsSheet: View {
+    @EnvironmentObject private var albums: AlbumStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(albums.albums) { album in
+                    HStack {
+                        Text(album.name).font(.marker(20, relativeTo: .headline))
+                        Spacer()
+                        Text(EdgeFormat.frames(album.itemIDs.count))
+                            .font(.system(.footnote, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .onMove { albums.moveAlbums(from: $0, to: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Arrange Albums")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -163,18 +252,28 @@ struct TagLensAlbumScreen: View {
     var body: some View {
         if let album = albums.album(albumID) {
             let items = ordered(album)
+            let keptCount = items.reduce(0) { $0 + (kept.isKept($1.id) ? 1 : 0) }
             MediaGridView(items: items,
-                          emptyTitle: "Empty Album",
-                          emptyMessage: "Tap + to add photos. TagLens keeps its own copy of everything in this album.",
+                          emptyTitle: "Empty roll",
+                          emptyMessage: "Add photos and TagLens keeps its own copy of each one, in the order you arrange.",
                           albumID: albumID,
-                          onMove: moveHandler)
+                          onMove: moveHandler,
+                          edgeLeading: "\(album.name) · \(EdgeFormat.frames(items.count))",
+                          edgeTrailing: items.isEmpty ? "" : (keptCount == items.count ? "All kept" : "Kept \(keptCount)/\(items.count)"),
+                          showFrameNumbers: album.sort == .custom,
+                          emptyAction: ("Add Photos", { picking = true }))
                 .navigationTitle(album.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                    ToolbarItemGroup(placement: .navigationBarTrailing) {
                         if reordering {
                             Button("Done") { reordering = false }.bold()
                         } else {
+                            Button { picking = true } label: { Image(systemName: "plus") }
+                                .accessibilityLabel("Add Photos")
+                            if items.count > 1 {
+                                Button("Arrange") { startArranging(album, items: items) }
+                            }
                             menu(album, items: items)
                         }
                     }
@@ -220,9 +319,16 @@ struct TagLensAlbumScreen: View {
         }
     }
 
+    private func startArranging(_ album: TagLensAlbum, items: [MediaItem]) {
+        if album.sort != .custom {
+            albums.setOrder(items.map(\.id), for: albumID)
+            albums.setSort(.custom, for: albumID)
+        }
+        reordering = true
+    }
+
     private func menu(_ album: TagLensAlbum, items: [MediaItem]) -> some View {
         Menu {
-            Button { picking = true } label: { Label("Add Photos…", systemImage: "plus") }
             Picker("Sort", selection: Binding(get: { album.sort }, set: { newSort in
                 if newSort == .custom && album.sort != .custom {
                     albums.setOrder(items.map(\.id), for: albumID)   // start from what's on screen
@@ -233,14 +339,6 @@ struct TagLensAlbumScreen: View {
                     Label(sort.title, systemImage: sort.icon).tag(sort)
                 }
             }
-            Button {
-                if album.sort != .custom {
-                    albums.setOrder(items.map(\.id), for: albumID)
-                    albums.setSort(.custom, for: albumID)
-                }
-                reordering = true
-            } label: { Label("Edit Order", systemImage: "hand.draw") }
-            .disabled(items.count < 2)
             Divider()
             Button {
                 renameText = album.name
@@ -271,8 +369,9 @@ struct KeptScreen: View {
     var body: some View {
         let items = kept.sortedItems.map { Resolver.item($0.id, library: library, kept: kept) ?? .kept($0) }
         MediaGridView(items: items,
-                      emptyTitle: "Nothing Kept Yet",
-                      emptyMessage: "Photos in TagLens albums, and photos you choose “Keep in TagLens” for, are copied here. They stay even if you delete them from Photos.")
+                      emptyTitle: "Nothing kept yet",
+                      emptyMessage: "Photos in TagLens albums, and photos you choose “Keep in TagLens” for, are copied here. They stay even if you delete them from Photos.",
+                      edgeLeading: "Kept · " + EdgeFormat.frames(items.count))
             .navigationTitle("Kept in TagLens")
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -286,7 +385,7 @@ struct PhotosAlbumScreen: View {
     @State private var items: [MediaItem] = []
 
     var body: some View {
-        MediaGridView(items: items)
+        MediaGridView(items: items, edgeLeading: "\(album.title) · \(EdgeFormat.frames(items.count))")
             .navigationTitle(album.title)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { reload() }
@@ -324,22 +423,22 @@ struct LibraryPickerSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 4), spacing: 2) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 4), spacing: 3) {
                     ForEach(assets, id: \.localIdentifier) { asset in
                         let id = asset.localIdentifier
                         let already = excluded.contains(id)
                         let chosen = selection.contains(id)
                         AssetThumbnail(asset: asset)
-                            .overlay(alignment: .topTrailing) {
-                                Image(systemName: already || chosen ? "checkmark.circle.fill" : "circle")
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(Color.white, already ? Color.gray : Color.brand)
-                                    .font(.title3)
-                                    .shadow(color: .black.opacity(0.4), radius: 2)
-                                    .padding(5)
+                            .overlay { if chosen { Color.black.opacity(0.18) } }
+                            .overlay { GreaseCircle(circled: chosen, seed: id.hashValue) }
+                            .overlay(alignment: .bottomLeading) {
+                                if already {
+                                    EdgeText("In album")
+                                        .padding(.horizontal, 4).padding(.vertical, 2)
+                                        .background(Color.rebate)
+                                }
                             }
-                            .overlay { if chosen { Color.white.opacity(0.25) } }
-                            .opacity(already ? 0.5 : 1)
+                            .opacity(already ? 0.45 : 1)
                             .onTapGesture {
                                 guard !already else { return }
                                 if let i = selection.firstIndex(of: id) { selection.remove(at: i) } else { selection.append(id) }
@@ -347,6 +446,7 @@ struct LibraryPickerSheet: View {
                     }
                 }
             }
+            .background(Color.rebate.ignoresSafeArea(edges: .bottom))
             .searchable(text: $query, prompt: "Filter by #tags")
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

@@ -43,7 +43,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Updates")
                 } footer: {
-                    Text("TagLens checks for new versions when it opens. Install Update hands the new version to LiveContainer, which replaces the app in place. Your tags, albums and kept photos are stored in TagLens’s data folder, which stays when the app is replaced. To be safe, export a tag backup before your first update.")
+                    Text("TagLens checks for new versions when it opens. Install Update closes TagLens and opens a page in Safari that hands the new version to LiveContainer, because LiveContainer can’t install while TagLens is running inside it. Your tags, albums and kept photos stay in TagLens’s data folder. To be safe, export a tag backup before your first update.")
                 }
 
                 Section {

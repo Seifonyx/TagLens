@@ -6,3 +6,6 @@ DerivedData/
 xcuserdata/
 .DS_Store
 Supporting/Info.plist
+
+.impeccable/mocks/
+.impeccable/config.local.json

@@ -9,22 +9,21 @@ struct TagLensApp: App {
     @StateObject private var albums = AlbumStore()
     @StateObject private var updater = UpdateChecker()
 
+    init() { Appearance.apply() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .withStores(library, tagStore, kept, albums)
                 .environmentObject(updater)
-                .tint(Color.brand)
+                .tint(Color.grease)
         }
     }
 }
 
-extension Color {
-    static let brand = Color(red: 0.96, green: 0.42, blue: 0.16)
-}
-
 struct RootView: View {
     @EnvironmentObject private var library: PhotoLibrary
+    @EnvironmentObject private var tagStore: TagStore
     @EnvironmentObject private var kept: KeptStore
     @EnvironmentObject private var albums: AlbumStore
     @EnvironmentObject private var updater: UpdateChecker
@@ -35,6 +34,7 @@ struct RootView: View {
                 MainTabsView()
                 // Make sure everything in a TagLens album has a kept copy (catches failed or interrupted copies).
                 .task(id: library.revision) {
+                    await DemoSeed.seedIfNeeded(library: library, tags: tagStore, albums: albums, kept: kept)
                     let missing = albums.allItemIDs
                         .filter { !kept.isKept($0) }
                         .compactMap { library.asset(id: $0) }
@@ -44,13 +44,13 @@ struct RootView: View {
                 PermissionView()
             }
         }
-        .task { await updater.check(silent: true) }
+        .task { if !DemoSeed.isOn { await updater.check(silent: true) } }
         .alert("Update Available", isPresented: $updater.promptUpdate) {
             Button("Install") { updater.installUpdate() }
             Button("Skip This Version") { updater.skipThisBuild() }
             Button("Later", role: .cancel) {}
         } message: {
-            Text("\(updater.latestName ?? "A new version of TagLens") is ready. LiveContainer will download it and replace the current version.")
+            Text("\(updater.latestName ?? "A new version of TagLens") is ready. TagLens will close and hand the update to LiveContainer through Safari. Your tags, albums and kept photos stay.")
         }
         .alert("TagLens", isPresented: Binding(get: { kept.lastError != nil }, set: { if !$0 { kept.lastError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -64,38 +64,53 @@ struct PermissionView: View {
     @EnvironmentObject private var library: PhotoLibrary
 
     var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "number.square.fill")
-                .font(.system(size: 72))
-                .foregroundStyle(Color.brand)
-            Text("TagLens")
-                .font(.largeTitle.bold())
-            Text("Organize your photo library with #tags. Tags are saved only on this device and never leave it.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+        ZStack {
+            Color.rebate.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer()
+                Sprockets(height: 14).padding(.horizontal, -24)
+                EdgeText("TagLens · Roll 01", large: true).padding(.top, 22)
+                Text("Load your library")
+                    .font(.marker(40, relativeTo: .largeTitle))
+                    .foregroundStyle(.white)
+                    .padding(.top, 8)
+                Text("Tag photos with #hashtags, sort them into albums in your own order, and keep copies that survive deleting from Photos. Everything stays on this iPhone.")
+                    .font(.body)
+                    .foregroundStyle(Color.white.opacity(0.72))
+                    .padding(.top, 12)
 
-            if library.status == .notDetermined {
-                Button {
-                    Task { await library.requestAccess() }
-                } label: {
-                    Text("Allow Photo Access").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-            } else {
-                Text("Photo access is turned off. Turn it on in Settings to use TagLens.")
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
+                Group {
+                    if library.status == .notDetermined {
+                        Button {
+                            Task { await library.requestAccess() }
+                        } label: {
+                            Text("Allow Photo Access").font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.greaseFill)
+                    } else {
+                        Text("Photo access is turned off. Turn it on in Settings to use TagLens.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.white.opacity(0.72))
+                        Button {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        } label: {
+                            Text("Open Settings").font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.greaseFill)
+                        .padding(.top, 12)
                     }
                 }
-                .buttonStyle(.bordered)
+                .padding(.top, 32)
+                Sprockets(height: 14).padding(.horizontal, -24).padding(.top, 36)
+                Spacer()
             }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 460)
         }
-        .padding(32)
-        .frame(maxWidth: 420)
+        .preferredColorScheme(.dark)
     }
 }

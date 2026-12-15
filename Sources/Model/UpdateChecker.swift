@@ -58,7 +58,7 @@ final class UpdateChecker: ObservableObject {
             let release = try JSONDecoder().decode(Release.self, from: data)
             latestBuild = Int(release.tag_name.replacingOccurrences(of: "build-", with: ""))
             latestName = release.name ?? release.tag_name
-            latestNotes = release.body
+            latestNotes = Self.cleanNotes(release.body)
             latestPage = URL(string: release.html_url)
             latestIPA = release.assets.first { $0.name.hasSuffix(".ipa") }.flatMap { URL(string: $0.browser_download_url) }
             lastChecked = Date()
@@ -76,23 +76,40 @@ final class UpdateChecker: ObservableObject {
         if let latestBuild { UserDefaults.standard.set(latestBuild, forKey: "skippedBuild") }
     }
 
-    /// Asks LiveContainer to download and install the new IPA over the current one.
+    /// LiveContainer refuses to install while an app is running inside it, and TagLens *is* running
+    /// inside it. So: open a small handoff page in Safari, then quit TagLens. The page waits a moment
+    /// and opens `livecontainer://install`, which now reaches a LiveContainer with nothing loaded.
     func installUpdate() {
         guard let ipa = latestIPA else { return }
-        open(livecontainer: "install", url: ipa.absoluteString)
-    }
-
-    /// Adds TagLens's release feed to LiveContainer's Sources tab.
-    func addSourceToLiveContainer() {
-        open(livecontainer: "source", url: Self.sourceURL)
-    }
-
-    private func open(livecontainer host: String, url: String) {
-        let encoded = url.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? url
-        guard let target = URL(string: "livecontainer://\(host)?url=\(encoded)") else { return }
-        let fallback = latestPage ?? Self.releasesPage
-        UIApplication.shared.open(target) { opened in
-            if !opened { UIApplication.shared.open(fallback) }
+        var components = URLComponents(string: "https://seifonyx.github.io/TagLens/update/")!
+        components.queryItems = [
+            URLQueryItem(name: "ipa", value: ipa.absoluteString),
+            URLQueryItem(name: "v", value: latestName?.replacingOccurrences(of: "TagLens ", with: "v") ?? ""),
+        ]
+        guard let page = components.url else { return }
+        UIApplication.shared.open(page) { opened in
+            guard opened else { return }
+            // Quit so LiveContainer can install. Data is saved on every change, so nothing is lost.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { exit(0) }
         }
+    }
+
+    /// Opens the TagLens source in LiveContainer's Sources tab (same restart rule applies there).
+    func addSourceToLiveContainer() {
+        let encoded = Self.sourceURL.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? Self.sourceURL
+        guard let target = URL(string: "livecontainer://source?url=\(encoded)") else { return }
+        UIApplication.shared.open(target) { opened in
+            if !opened { UIApplication.shared.open(Self.releasesPage) }
+        }
+    }
+
+    /// Release notes without git trailers such as "Co-Authored-By".
+    static func cleanNotes(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let lines = raw.components(separatedBy: .newlines)
+            .filter { !$0.lowercased().hasPrefix("co-authored-by:") }
+        let text = lines.joined(separator: "\n")
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+        return text.isEmpty ? nil : text
     }
 }

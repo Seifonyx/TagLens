@@ -23,8 +23,10 @@ struct LibraryView: View {
                           emptyMessage: query.isEmpty
                             ? "No items match the \(filter.rawValue.lowercased()) filter."
                             : "No photos are tagged with all of: \(TagStore.parse(query).map { "#" + $0 }.joined(separator: " "))")
-                .navigationTitle(filter == .all ? "Library" : filter.rawValue)
-                .searchable(text: $query, prompt: "Search #tags")
+                .safeAreaInset(edge: .top, spacing: 0) { filterBar }
+                .navigationTitle("Library")
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search #tags")
                 .searchSuggestions {
                     ForEach(suggestions, id: \.self) { tag in
                         Label("#\(tag)", systemImage: "number")
@@ -38,13 +40,46 @@ struct LibraryView: View {
         }
     }
 
+    /// Filters sit in plain sight, not behind a menu.
+    private var filterBar: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(AssetFilter.allCases) { f in
+                        let on = f == filter
+                        Button {
+                            withAnimation(.easeOut(duration: 0.18)) { filterRaw = f.rawValue }
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        } label: {
+                            HStack(spacing: 5) {
+                                if f != .all { Image(systemName: f.icon).font(.caption.weight(.semibold)) }
+                                Text(f.short).font(.subheadline.weight(on ? .semibold : .regular))
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 34)
+                            .foregroundStyle(on ? Color.white : Color.primary)
+                            .background {
+                                Capsule().fill(on ? Color.greaseFill : Color.paperRaised)
+                                Capsule().strokeBorder(on ? Color.clear : Color.paperRule)
+                            }
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .id(f.rawValue)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .onAppear { proxy.scrollTo(filterRaw, anchor: .center) }
+        }
+        .background(Color.paper)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.paperRule).frame(height: 1) }
+    }
+
     private var optionsMenu: some View {
         Menu {
-            Picker("Show", selection: $filterRaw) {
-                ForEach(AssetFilter.allCases) { f in
-                    Label(f.rawValue, systemImage: f.icon).tag(f.rawValue)
-                }
-            }
             Picker("Sort", selection: $newestFirst) {
                 Label("Newest First", systemImage: "arrow.down").tag(true)
                 Label("Oldest First", systemImage: "arrow.up").tag(false)
@@ -66,10 +101,9 @@ struct LibraryView: View {
                 }
             }
         } label: {
-            Image(systemName: filter == .all
-                  ? "line.3.horizontal.decrease.circle"
-                  : "line.3.horizontal.decrease.circle.fill")
+            Image(systemName: "slider.horizontal.3")
         }
+        .accessibilityLabel("View Options")
     }
 
     // MARK: Filtering

@@ -18,27 +18,22 @@ struct TagsView: View {
     struct TagRow: Identifiable {
         let name: String
         let count: Int
-        let cover: MediaItem?
+        let covers: [MediaItem]
         var id: String { name }
     }
 
-    /// Counts photos that still exist in Photos or that TagLens kept a copy of.
+    /// Counts photos that still exist in Photos or that TagLens kept a copy of; newest five as the strip.
     private var rows: [TagRow] {
-        var counts: [String: Int] = [:]
-        var covers: [String: (MediaItem, Date)] = [:]
+        var members: [String: [MediaItem]] = [:]
         for (id, tags) in tagStore.map {
             guard let item = Resolver.item(id, library: library, kept: kept) else { continue }
-            let date = item.creationDate ?? .distantPast
-            for tag in tags {
-                counts[tag, default: 0] += 1
-                if let existing = covers[tag], existing.1 >= date { continue }
-                covers[tag] = (item, date)
-            }
+            for tag in tags { members[tag, default: []].append(item) }
         }
         let needle = TagStore.normalize(search)
-        return counts
+        return members
             .filter { needle == nil || $0.key.contains(needle!) }
-            .map { TagRow(name: $0.key, count: $0.value, cover: covers[$0.key]?.0) }
+            .map { TagRow(name: $0.key, count: $0.value.count,
+                          covers: Array($0.value.sortedByDate(newestFirst: true).prefix(5))) }
             .sorted { a, b in
                 if sortByName || a.count == b.count { return a.name < b.name }
                 return a.count > b.count
@@ -58,18 +53,20 @@ struct TagsView: View {
                         NavigationLink {
                             TagGridScreen(tag: nil)
                         } label: {
-                            Label {
-                                HStack {
-                                    Text("Untagged")
-                                    Spacer()
-                                    Text(untaggedCount.formatted()).foregroundStyle(.secondary)
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Untagged").font(.marker(22, relativeTo: .title3))
+                                    Text("Work through these to organize your whole library.")
+                                        .font(.footnote).foregroundStyle(.secondary)
                                 }
-                            } icon: {
-                                Image(systemName: "questionmark.square.dashed")
+                                Spacer()
+                                Text(untaggedCount.formatted())
+                                    .font(.system(.subheadline, design: .monospaced))
+                                    .foregroundStyle(.secondary)
                             }
+                            .padding(.vertical, 6)
                         }
-                    } footer: {
-                        Text("Work through untagged items to organize your whole library.")
+                        .listRowBackground(Color.paper)
                     }
                 }
 
@@ -88,8 +85,9 @@ struct TagsView: View {
                                 Button { startRename(row.name) } label: {
                                     Label("Rename", systemImage: "pencil")
                                 }
-                                .tint(.orange)
+                                .tint(Color.edge)
                             }
+                            .listRowBackground(Color.paper)
                             .contextMenu {
                                 Button { startRename(row.name) } label: { Label("Rename", systemImage: "pencil") }
                                 Button(role: .destructive) { deleteTag(row.name) } label: {
@@ -102,9 +100,9 @@ struct TagsView: View {
             }
             .overlay {
                 if rows.isEmpty && search.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "number.square").font(.system(size: 44)).foregroundStyle(.secondary)
-                        Text("No Tags Yet").font(.title3.bold())
+                    VStack(spacing: 10) {
+                        Text("#").font(.marker(64, relativeTo: .largeTitle)).foregroundStyle(Color.grease)
+                        Text("No tags yet").font(.marker(26, relativeTo: .title2))
                         Text("Open a photo and tap # to tag it, or tap Select in the Library to tag many at once.")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
@@ -113,6 +111,9 @@ struct TagsView: View {
                     .padding(.top, 120)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.paper.ignoresSafeArea())
             .searchable(text: $search, prompt: "Find a tag")
             .navigationTitle("Tags")
             .toolbar {
@@ -170,23 +171,38 @@ struct TagsView: View {
     }
 
     private func rowLabel(_ row: TagRow) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if let cover = row.cover {
-                    MediaThumbnail(item: cover, pixelSize: 160)
-                } else {
-                    Color(.secondarySystemBackground)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("#" + row.name)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color.grease)
+                    .lineLimit(1)
+                Spacer()
+                Text(row.count.formatted())
+                    .font(.system(.subheadline, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 2) {
+                ForEach(0..<5, id: \.self) { i in
+                    Group {
+                        if i < row.covers.count {
+                            MediaThumbnail(item: row.covers[i], pixelSize: 140)
+                        } else {
+                            Color(white: 0.085).aspectRatio(1, contentMode: .fit)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            Text("#" + row.name).font(.body.weight(.medium))
-            Spacer()
-            Text(row.count.formatted()).foregroundStyle(.secondary).monospacedDigit()
+            .padding(.horizontal, 2)
+            .padding(.vertical, 5)
+            .background(Color.rebate)
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
         }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("#\(row.name), \(row.count) items")
     }
-
     private func deleteTag(_ tag: String) {
         tagStore.deleteTag(tag)
         albums.forgetTag(tag)

@@ -85,6 +85,12 @@ final class AlbumStore: ObservableObject {
         save()
     }
 
+    /// Reorders the albums themselves (the order on the Albums screen).
+    func moveAlbums(from source: IndexSet, to destination: Int) {
+        albums.move(fromOffsets: source, toOffset: destination)
+        save()
+    }
+
     func move(_ id: String, to target: String, inAlbum albumID: UUID) {
         update(albumID) { $0.itemIDs = reorder($0.itemIDs, moving: id, to: target) }
     }

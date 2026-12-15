@@ -1,0 +1,72 @@
+name: Simulator screenshots
+
+on:
+  push:
+    branches: [main]
+    paths: ["Sources/**", "Resources/**", "project.yml", ".github/workflows/screenshots.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: screenshots
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for simulator
+        run: |
+          if ! xcodebuild -project TagLens.xcodeproj -target TagLens -sdk iphonesimulator \
+              -configuration Debug CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 \
+              SYMROOT="$PWD/simbuild" > sim.log 2>&1; then
+            grep -E "error:" sim.log | head -40
+            exit 1
+          fi
+          ls simbuild/Debug-iphonesimulator/TagLens.app
+
+      - name: Demo photos (synthetic)
+        run: swift scripts/make-demo-photos.swift demo-photos
+
+      - name: Boot simulator
+        run: |
+          DEVICE_TYPE=$(xcrun simctl list devicetypes | grep -E "iPhone 16 Pro \(" | head -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
+          RUNTIME=$(xcrun simctl list runtimes | grep -E "^iOS" | tail -1 | sed -E 's/.* - (com[^ ]+).*/\1/')
+          UDID=$(xcrun simctl create shots "$DEVICE_TYPE" "$RUNTIME")
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
+          xcrun simctl addmedia "$UDID" demo-photos/*.jpg
+          xcrun simctl install "$UDID" simbuild/Debug-iphonesimulator/TagLens.app
+          xcrun simctl privacy "$UDID" grant photos io.github.taglens.app
+
+      - name: Capture
+        run: |
+          mkdir -p shots
+          shoot() { # appearance tab name
+            xcrun simctl ui "$UDID" appearance "$1"
+            xcrun simctl launch --terminate-running-process "$UDID" io.github.taglens.app -TagLensDemo YES -TagLensTab "$2"
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "shots/$3-$1.png"
+          }
+          # First launch seeds the demo albums.
+          xcrun simctl launch "$UDID" io.github.taglens.app -TagLensDemo YES -TagLensTab 2; sleep 12
+          for look in light dark; do
+            shoot $look 2 albums
+            shoot $look 0 library
+            shoot $look 1 tags
+          done
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/
