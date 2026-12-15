@@ -132,7 +132,7 @@ struct AlbumsView: View {
 
     private var keptRoll: some View {
         let first = kept.sortedItems.prefix(4).map { Resolver.item($0.id, library: library, kept: kept) ?? .kept($0) }
-        let onlyHere = kept.items.filter { library.asset(id: $0.id) == nil }.count
+        let onlyHere = kept.items.keys.filter { library.asset(id: $0) == nil }.count
         return RollRow(title: "Kept in TagLens", items: Array(first), total: kept.items.count,
                        edgeLeading: EdgeFormat.frames(kept.items.count),
                        edgeTrailing: onlyHere > 0 ? "\(onlyHere) only here" : "")
