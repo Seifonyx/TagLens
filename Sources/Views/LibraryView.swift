@@ -21,7 +21,7 @@ struct LibraryView: View {
                           emptyTitle: query.isEmpty ? "Nothing Here" : "No Matches",
                           emptyMessage: query.isEmpty
                             ? "No items match the \(filter.rawValue.lowercased()) filter."
-                            : "No photos are tagged with all of: \(TagStore.parse(query).map { "#" + $0 }.joined(separator: " "))"),
+                            : "No photos are tagged with all of: \(TagStore.parse(query).map { "#" + $0 }.joined(separator: " "))",
                           menu: AnyView(optionItems))
                 .safeAreaInset(edge: .top, spacing: 0) { filterBar }
                 .navigationTitle("Library")
