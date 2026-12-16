@@ -21,7 +21,8 @@ toolbars are the system's glass versions.
 
 ## Rules
 - **Black owns photos.** Grids, album strips, the viewer and pickers sit on `rebate` with 2 pt gutters, in light and dark mode alike. Lists and sheets sit on `paper`.
-- **Native chrome, centered titles.** Every screen uses an inline (centered) navigation title. The tab bar is the system `TabView` (floating glass, drag to switch). Never draw a custom tab bar.
+- **Centered titles.** Every screen uses an inline (centered) navigation title.
+- **Tab bar = Claude's.** Flat, icon-only, in the screen's own color with a soft fade above. Selected tab: filled icon in a 66×43 grey pill. Press and slide: the pill grows, a light label bubble follows the finger, tabs switch live. It takes real space (safe-area inset), and hides during selection.
 - **No film gimmicks in text.** No uppercase mono "edge print", fake frame numbers or sprocket rows. Counts read as plain sentences ("14 items · All kept", "107 Photos, 33 Videos").
 - **One tint.** Grease red drives interactive elements. Filled buttons use `grease-fill` with white text (5.4:1).
 - **One set of actions.** Holding a photo and the selection bar's ⋯ menu show the same actions (`MediaGridView.actions(for:)`). Selecting hides the tab bar and shows a bottom toolbar.

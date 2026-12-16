@@ -33,6 +33,7 @@ struct MediaGridView: View {
     @EnvironmentObject private var tagStore: TagStore
     @EnvironmentObject private var kept: KeptStore
     @EnvironmentObject private var albums: AlbumStore
+    @Environment(\.setTabBarHidden) private var setTabBarHidden
 
     /// Every item, in display order (the viewer pages through these).
     let items: [MediaItem]
@@ -100,7 +101,8 @@ struct MediaGridView: View {
         .overlay {
             if items.isEmpty && onAdd == nil { emptyState }
         }
-        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: selecting) { setTabBarHidden($0) }
+        .onDisappear { if selecting { setTabBarHidden(false) } }
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if selecting {
