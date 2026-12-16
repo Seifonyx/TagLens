@@ -55,7 +55,7 @@ struct TagsView: View {
                         } label: {
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Untagged").font(.display(.title3))
+                                    Text("Untagged").font(.headline)
                                     Text("Work through these to organize your whole library.")
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
@@ -116,6 +116,7 @@ struct TagsView: View {
             .background(Color.paper.ignoresSafeArea())
             .searchable(text: $search, prompt: "Find a tag")
             .navigationTitle("Tags")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) { menu }
             }

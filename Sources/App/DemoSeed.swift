@@ -12,6 +12,9 @@ enum DemoSeed {
         UserDefaults.standard.object(forKey: "TagLensTab") == nil ? nil : UserDefaults.standard.integer(forKey: "TagLensTab")
     }
 
+    /// `-TagLensOpenAlbum YES` opens the first album (screenshots of the album screen).
+    static var openAlbum: Bool { isOn && UserDefaults.standard.bool(forKey: "TagLensOpenAlbum") }
+
     static func seedIfNeeded(library: PhotoLibrary, tags: TagStore, albums: AlbumStore, kept: KeptStore) async {
         guard isOn, albums.albums.isEmpty, kept.items.isEmpty else { return }
         var ids: [String] = []
@@ -24,7 +27,11 @@ enum DemoSeed {
         func slice(_ from: Int, _ count: Int) -> [String] { Array(ids.dropFirst(from).prefix(count)) }
 
         let japan = albums.create(name: "Japan '25")
-        albums.add(slice(0, 14), to: japan.id)
+        albums.add(slice(0, 5), to: japan.id)
+        let tokyo = albums.addSection("Tokyo", to: japan.id)
+        albums.add(slice(5, 5), to: japan.id, section: tokyo)
+        let kyoto = albums.addSection("Kyoto", to: japan.id)
+        albums.add(slice(10, 4), to: japan.id, section: kyoto)
         let family = albums.create(name: "Family")
         albums.add(slice(14, 9), to: family.id)
         let receipts = albums.create(name: "Receipts")

@@ -121,7 +121,9 @@ struct PhotoViewer: View {
                 Spacer()
                 VStack(spacing: 3) {
                     Text(Format.day(item.creationDate)).font(.subheadline.weight(.semibold))
-                    EdgeText("\(Format.time(item.creationDate)) · FR \(index + 1)/\(items.count)")
+                    Text("\(Format.time(item.creationDate)) · \(index + 1) of \(items.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Color.white.opacity(0.7))
                 }
                 Spacer()
                 Button { showInfo = true } label: {
@@ -133,7 +135,6 @@ struct PhotoViewer: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 4)
             .background(Color.rebate.opacity(0.9).ignoresSafeArea(edges: .top))
-            .overlay(alignment: .bottom) { Sprockets(height: 8).padding(.horizontal, 8).offset(y: 6) }
 
             if item.asset == nil {
                 Label("Only in TagLens · deleted from Photos", systemImage: "archivebox.fill")
@@ -187,7 +188,6 @@ struct PhotoViewer: View {
             .padding(.top, 14)
             .padding(.bottom, 6)
             .background(Color.rebate.opacity(0.9).ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { Sprockets(height: 8).padding(.horizontal, 8).offset(y: -4) }
         }
         .foregroundStyle(.white)
     }

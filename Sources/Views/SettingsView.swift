@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var keptBytes: Int64?
+    @State private var showUpdate = false
 
     var body: some View {
         NavigationStack {
@@ -25,9 +26,10 @@ struct SettingsView: View {
                                 }
                             }
                             Button {
-                                updater.installUpdate()
+                                showUpdate = true
                             } label: {
-                                Label("Install Update", systemImage: "arrow.down.circle.fill").font(.headline)
+                                Label(updater.install == .ready ? "Restart to Finish Update" : "Update Now",
+                                      systemImage: "arrow.down.circle.fill").font(.headline)
                             }
                         } else {
                             Label("TagLens is up to date", systemImage: "checkmark.seal.fill")
@@ -43,7 +45,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Updates")
                 } footer: {
-                    Text("TagLens checks for new versions when it opens. Install Update closes TagLens and opens a page in Safari that hands the new version to LiveContainer, because LiveContainer can’t install while TagLens is running inside it. Your tags, albums and kept photos stay in TagLens’s data folder. To be safe, export a tag backup before your first update.")
+                    Text("TagLens checks for new versions when it opens and updates itself: it downloads the new version, swaps it in, and asks you to restart. LiveContainer signs the new version the next time you open TagLens. Your tags, albums and kept photos stay.")
                 }
 
                 Section {
@@ -63,6 +65,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showUpdate) { UpdateSheet().environmentObject(updater) }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

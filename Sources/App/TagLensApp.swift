@@ -9,8 +9,6 @@ struct TagLensApp: App {
     @StateObject private var albums = AlbumStore()
     @StateObject private var updater = UpdateChecker()
 
-    init() { Appearance.apply() }
-
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -45,12 +43,8 @@ struct RootView: View {
             }
         }
         .task { if !DemoSeed.isOn { await updater.check(silent: true) } }
-        .alert("Update Available", isPresented: $updater.promptUpdate) {
-            Button("Install") { updater.installUpdate() }
-            Button("Skip This Version") { updater.skipThisBuild() }
-            Button("Later", role: .cancel) {}
-        } message: {
-            Text("\(updater.latestName ?? "A new version of TagLens") is ready. TagLens will close and hand the update to LiveContainer through Safari. Your tags, albums and kept photos stay.")
+        .sheet(isPresented: $updater.showSheet) {
+            UpdateSheet().environmentObject(updater)
         }
         .alert("TagLens", isPresented: Binding(get: { kept.lastError != nil }, set: { if !$0 { kept.lastError = nil } })) {
             Button("OK", role: .cancel) {}

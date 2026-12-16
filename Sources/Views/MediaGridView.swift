@@ -9,27 +9,46 @@ struct AlbumTargets: Identifiable {
     var moveOut = false
 }
 
-/// The contact sheet: frames on the black rebate, grease-pencil selection, batch actions,
-/// full-screen viewer, and drag-to-reorder (when `onMove` is set).
+/// A run of photos under an optional heading (album sections).
+struct GridSection: Identifiable {
+    let id: String
+    var sectionID: UUID? = nil
+    var title: String? = nil
+    var items: [MediaItem]
+}
+
+/// Where "Move to Section" can send photos. `sectionID` nil is the top of the album.
+struct SectionTarget: Identifiable {
+    let sectionID: UUID?
+    let title: String
+    var id: String { sectionID?.uuidString ?? "top" }
+}
+
+enum SectionCommand { case rename, moveUp, moveDown, delete }
+
+/// The photo grid: tap to open, hold for actions, drag to rearrange (when `onMove` is set),
+/// Select for batch actions. Holding a photo and the selection bar offer the same actions.
 struct MediaGridView: View {
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var tagStore: TagStore
     @EnvironmentObject private var kept: KeptStore
     @EnvironmentObject private var albums: AlbumStore
 
+    /// Every item, in display order (the viewer pages through these).
     let items: [MediaItem]
+    /// Headed groups. Nil shows `items` as one group.
+    var sections: [GridSection]? = nil
     var emptyTitle = "No photos"
     var emptyMessage = ""
     /// Set when showing a TagLens album, to offer "Remove from Album".
     var albumID: UUID? = nil
-    /// Non-nil turns on reorder mode: (dragged id, id it was dropped onto).
+    /// Drag-to-rearrange: (dragged id, id it was dragged onto).
     var onMove: ((String, String) -> Void)? = nil
-    /// Edge print along the top of the sheet.
-    var edgeLeading: String? = nil
-    var edgeTrailing: String? = nil
-    /// Frame numbers carry the custom order.
-    var showFrameNumbers = false
-    var emptyAction: (String, () -> Void)? = nil
+    /// Shows a grey + tile after the last photo of each group.
+    var onAdd: ((UUID?) -> Void)? = nil
+    var sectionTargets: [SectionTarget] = []
+    var onMoveToSection: (([String], UUID?) -> Void)? = nil
+    var onSectionCommand: ((UUID, SectionCommand) -> Void)? = nil
 
     @AppStorage("gridColumns") private var columnCount = 4
     @State private var selecting = false
@@ -40,37 +59,36 @@ struct MediaGridView: View {
     @State private var dragging: String?
     @State private var pendingPermanentDelete: [String] = []
 
-    private var reordering: Bool { onMove != nil }
+    private var groups: [GridSection] {
+        sections ?? [GridSection(id: "all", items: items)]
+    }
 
     var body: some View {
         ScrollView {
-            if let edgeLeading, !items.isEmpty {
-                HStack(spacing: 10) {
-                    EdgeText(edgeLeading)
-                    Sprockets(height: 9)
-                    if let edgeTrailing, !edgeTrailing.isEmpty { EdgeText(edgeTrailing) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columnCount), spacing: 2) {
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.items, id: \.id) { item in
+                            cell(item)
+                        }
+                        if let onAdd, !selecting {
+                            addTile(section: group.sectionID, action: onAdd)
+                        }
+                    } header: {
+                        if let title = group.title {
+                            header(title, group: group)
+                        }
+                    }
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 24)
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: columnCount), spacing: 3) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    cell(item, number: index + 1)
-                }
-            }
-            .padding(.horizontal, 3)
-
-            if !items.isEmpty {
-                VStack(spacing: 8) {
-                    Sprockets(height: 9)
-                    EdgeText(summary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 18)
-            }
+            footer
         }
-        .background(Color.rebate.ignoresSafeArea(edges: [.bottom, .horizontal]))
+        .background(Color.rebate.ignoresSafeArea())
+        .onDrop(of: [UTType.text], isTargeted: nil) { _ in
+            dragging = nil
+            return false
+        }
         .simultaneousGesture(
             MagnificationGesture().onEnded { scale in
                 withAnimation(.spring(response: 0.3)) {
@@ -80,50 +98,28 @@ struct MediaGridView: View {
             }
         )
         .overlay {
-            if items.isEmpty { emptyState }
+            if items.isEmpty && onAdd == nil { emptyState }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if reordering {
-                HStack(spacing: 8) {
-                    Image(systemName: "hand.draw")
-                    Text("Hold a frame, then drag it to its new place")
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.edge)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Color.rebate)
-                .overlay(alignment: .bottom) { Rectangle().fill(Color.edge.opacity(0.35)).frame(height: 1) }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if selecting && !reordering { selectionBar }
-        }
+        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                if !reordering {
-                    if selecting {
-                        Button(selection.count == items.count ? "None" : "All") {
-                            selection = selection.count == items.count ? [] : Set(items.map(\.id))
-                        }
+                if selecting {
+                    Button(selection.count == items.count ? "None" : "All") {
+                        selection = selection.count == items.count ? [] : Set(items.map(\.id))
                     }
-                    Button(selecting ? "Done" : "Select") {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            selecting.toggle()
-                            selection.removeAll()
-                        }
-                    }
-                    .fontWeight(selecting ? .semibold : .regular)
-                    .disabled(items.isEmpty && !selecting)
                 }
+                Button(selecting ? "Done" : "Select") {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        selecting.toggle()
+                        selection.removeAll()
+                    }
+                }
+                .fontWeight(selecting ? .semibold : .regular)
+                .disabled(items.isEmpty && !selecting)
             }
-        }
-        .onChange(of: reordering) { on in
-            if on {
-                selecting = false
-                selection.removeAll()
+            ToolbarItemGroup(placement: .bottomBar) {
+                if selecting { selectionBar }
             }
-            dragging = nil
         }
         .fullScreenCover(item: $viewer) { context in
             PhotoViewer(context: context).withStores(library, tagStore, kept, albums)
@@ -149,38 +145,104 @@ struct MediaGridView: View {
         }
     }
 
-    // MARK: Empty
+    // MARK: Header, add tile, footer
+
+    private func header(_ title: String, group: GridSection) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            Text(group.items.count.formatted())
+                .font(.subheadline)
+                .foregroundStyle(Color.white.opacity(0.5))
+            Spacer(minLength: 8)
+            if let sectionID = group.sectionID, let onSectionCommand {
+                Menu {
+                    Button { onSectionCommand(sectionID, .rename) } label: { Label("Rename Section", systemImage: "pencil") }
+                    if let onAdd {
+                        Button { onAdd(sectionID) } label: { Label("Add Photos", systemImage: "plus") }
+                    }
+                    Button { onSectionCommand(sectionID, .moveUp) } label: { Label("Move Up", systemImage: "arrow.up") }
+                        .disabled(groups.first(where: { $0.sectionID != nil })?.sectionID == sectionID)
+                    Button { onSectionCommand(sectionID, .moveDown) } label: { Label("Move Down", systemImage: "arrow.down") }
+                        .disabled(groups.last?.sectionID == sectionID)
+                    Divider()
+                    Button(role: .destructive) { onSectionCommand(sectionID, .delete) } label: {
+                        Label("Delete Section", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .frame(width: 44, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("\(title) options")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.top, 22)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.rebate)
+        .onDrop(of: [UTType.text], delegate: SectionDropDelegate(section: group.sectionID, dragging: $dragging,
+                                                                 onDrop: dropHandler))
+    }
+
+    private func addTile(section: UUID?, action: @escaping (UUID?) -> Void) -> some View {
+        Button { action(section) } label: {
+            Color(white: 0.16)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    Image(systemName: "plus")
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundStyle(Color(white: 0.6))
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add Photos")
+        .onDrop(of: [UTType.text], delegate: SectionDropDelegate(section: section, dragging: $dragging,
+                                                                 onDrop: dropHandler))
+    }
+
+    private var dropHandler: ((String, UUID?) -> Void)? {
+        guard let onMoveToSection else { return nil }
+        return { id, section in onMoveToSection([id], section) }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if items.isEmpty && onAdd != nil {
+            Text("Tap + to add photos. TagLens keeps its own copy of each one.")
+                .font(.footnote)
+                .foregroundStyle(Color.white.opacity(0.55))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 20)
+        } else if !items.isEmpty {
+            Text(summary)
+                .font(.footnote)
+                .foregroundStyle(Color.white.opacity(0.55))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+        }
+    }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 3) {
-                ForEach(0..<4, id: \.self) { _ in
-                    Color(white: 0.085).aspectRatio(1, contentMode: .fit).frame(width: 46)
-                }
-            }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 6)
-            .overlay(alignment: .top) { Sprockets(height: 6).offset(y: -7) }
-            .overlay(alignment: .bottom) { Sprockets(height: 6).offset(y: 7) }
-            .padding(.bottom, 8)
-
+        VStack(spacing: 10) {
             Text(emptyTitle)
-                .font(.display(.title2))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.white)
             if !emptyMessage.isEmpty {
                 Text(emptyMessage)
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(Color.white.opacity(0.65))
                     .frame(maxWidth: 300)
-            }
-            if let emptyAction {
-                Button(action: emptyAction.1) {
-                    Text(emptyAction.0).font(.headline).padding(.horizontal, 10).frame(minHeight: 36)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.greaseFill)
-                .padding(.top, 6)
             }
         }
         .padding(32)
@@ -189,11 +251,11 @@ struct MediaGridView: View {
     // MARK: Cell
 
     @ViewBuilder
-    private func cell(_ item: MediaItem, number: Int) -> some View {
+    private func cell(_ item: MediaItem) -> some View {
         let id = item.id
         let isSelected = selection.contains(id)
         let base = MediaThumbnail(item: item, pixelSize: columnCount <= 3 ? 420 : 300)
-            .overlay(alignment: .bottom) { badges(for: item, number: number) }
+            .overlay(alignment: .bottom) { badges(for: item) }
             .overlay(alignment: .topTrailing) {
                 if tagStore.hasTags(id), !selecting {
                     Image(systemName: "number")
@@ -207,43 +269,36 @@ struct MediaGridView: View {
             }
             .overlay { if selecting && isSelected { Color.black.opacity(0.15) } }
             .overlay { if selecting { SelectionMark(selected: isSelected) } }
+            .opacity(dragging == id ? 0.35 : 1)
+            .contentShape(Rectangle())
+            .onTapGesture { tap(id) }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-        if let onMove {
+        if let onMove, !selecting {
             base
-                .overlay(alignment: .topLeading) {
-                    Text("\(number)")
-                        .font(.system(.caption, design: .monospaced).weight(.bold))
-                        .foregroundStyle(Color.edge)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Color.rebate.opacity(0.85))
-                }
-                .scaleEffect(dragging == id ? 0.92 : 1)
-                .opacity(dragging == id ? 0.4 : 1)
                 .onDrag {
                     dragging = id
                     return NSItemProvider(object: id as NSString)
                 }
                 .onDrop(of: [UTType.text], delegate: ReorderDropDelegate(targetID: id, dragging: $dragging, onMove: onMove))
+                .contextMenu { actions(for: [id]) }
         } else {
             base
-                .onTapGesture {
-                    if selecting {
-                        if isSelected { selection.remove(id) } else { selection.insert(id) }
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    } else {
-                        viewer = ViewerContext(items: items, startID: id, albumID: albumID)
-                    }
-                }
-                .contextMenu { contextMenu(for: item) }
+                .contextMenu { actions(for: selecting && isSelected ? Array(selection) : [id]) }
         }
     }
 
-    private func badges(for item: MediaItem, number: Int) -> some View {
+    private func tap(_ id: String) {
+        if selecting {
+            if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else {
+            viewer = ViewerContext(items: items, startID: id, albumID: albumID)
+        }
+    }
+
+    private func badges(for item: MediaItem) -> some View {
         HStack(spacing: 4) {
-            if showFrameNumbers && !reordering {
-                Text("\(number)").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Color.edge)
-            }
             if item.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.white) }
             if kept.inProgress.contains(item.id) {
                 ProgressView().controlSize(.mini).tint(Color.edge)
@@ -255,13 +310,13 @@ struct MediaGridView: View {
             Spacer(minLength: 0)
             if item.isVideo {
                 Text(Format.duration(item.duration))
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
             }
         }
         .font(.system(size: 10, weight: .semibold))
         .padding(.horizontal, 5)
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
         .background {
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
                 .opacity(hasBadges(item) ? 1 : 0)
@@ -269,116 +324,96 @@ struct MediaGridView: View {
     }
 
     private func hasBadges(_ item: MediaItem) -> Bool {
-        (showFrameNumbers && !reordering) || item.isFavorite || item.isVideo || kept.isKept(item.id) || kept.inProgress.contains(item.id)
+        item.isFavorite || item.isVideo || kept.isKept(item.id) || kept.inProgress.contains(item.id)
     }
 
+    // MARK: Actions (shared by hold-menu and selection bar)
+
     @ViewBuilder
-    private func contextMenu(for item: MediaItem) -> some View {
-        let id = item.id
-        Button { tagTargets = TagTargets(ids: [id]) } label: { Label("Edit Tags", systemImage: "number") }
-        Button { albumTargets = AlbumTargets(ids: [id]) } label: {
+    private func actions(for ids: [String]) -> some View {
+        let set = Set(ids)
+        let chosen = items.filter { set.contains($0.id) }
+        let assets = chosen.compactMap(\.asset)
+        let keptOnly = chosen.filter { $0.asset == nil }.map(\.id)
+        let many = ids.count > 1
+
+        Button { tagTargets = TagTargets(ids: ids) } label: {
+            Label(many ? "Tag \(ids.count) Items" : "Edit Tags", systemImage: "number")
+        }
+        Button { albumTargets = AlbumTargets(ids: ids) } label: {
             Label("Add to Album…", systemImage: "rectangle.stack.badge.plus")
         }
-        if let asset = item.asset {
-            if !kept.isKept(id) {
-                Button { keep([asset]) } label: { Label("Keep in TagLens", systemImage: "archivebox") }
+        if let onMoveToSection, sectionTargets.count > 1 {
+            Menu {
+                ForEach(sectionTargets) { target in
+                    Button(target.title) {
+                        onMoveToSection(ids, target.sectionID)
+                        endSelection()
+                    }
+                }
+            } label: {
+                Label("Move to Section", systemImage: "rectangle.split.1x2")
             }
-            Button { library.setFavorite(!asset.isFavorite, for: [asset]) } label: {
-                Label(asset.isFavorite ? "Unfavorite" : "Favorite", systemImage: asset.isFavorite ? "heart.slash" : "heart")
+        }
+        if assets.contains(where: { !kept.isKept($0.localIdentifier) }) {
+            Button { keep(assets) } label: { Label("Keep in TagLens", systemImage: "archivebox") }
+        }
+        if !assets.isEmpty {
+            let allFavorite = assets.allSatisfy(\.isFavorite)
+            Button { library.setFavorite(!allFavorite, for: assets) } label: {
+                Label(allFavorite ? "Unfavorite" : "Favorite", systemImage: allFavorite ? "heart.slash" : "heart")
             }
         }
         if albumID != nil {
-            Button { removeFromAlbum([id]) } label: { Label("Remove from Album", systemImage: "rectangle.stack.badge.minus") }
+            Button { removeFromAlbum(ids) } label: { Label("Remove from Album", systemImage: "rectangle.stack.badge.minus") }
         }
-        if item.asset != nil {
+        if !assets.isEmpty {
             Divider()
-            Button { moveOut([id]) } label: {
+            Button { moveOut(assets.map(\.localIdentifier)) } label: {
                 Label("Keep in TagLens, Delete from Photos", systemImage: "archivebox.circle")
             }
-            Button { albumTargets = AlbumTargets(ids: [id], moveOut: true) } label: {
+            Button { albumTargets = AlbumTargets(ids: assets.map(\.localIdentifier), moveOut: true) } label: {
                 Label("Move to Album, Delete from Photos", systemImage: "rectangle.stack.badge.plus")
             }
         }
         Divider()
-        if let asset = item.asset {
-            Button(role: .destructive) { library.delete([asset]) } label: {
-                Label(kept.isKept(id) ? "Delete from Photos (Keep Copy)" : "Delete from Photos", systemImage: "trash")
+        if !assets.isEmpty {
+            let allKept = assets.allSatisfy { kept.isKept($0.localIdentifier) }
+            Button(role: .destructive) {
+                library.delete(assets) { ok in if ok { endSelection() } }
+            } label: {
+                Label(allKept ? "Delete from Photos (Keep Copy)" : "Delete from Photos", systemImage: "trash")
             }
-        } else {
-            Button(role: .destructive) { pendingPermanentDelete = [id] } label: {
-                Label("Delete Permanently", systemImage: "trash")
+        }
+        if !keptOnly.isEmpty {
+            Button(role: .destructive) { pendingPermanentDelete = keptOnly } label: {
+                Label("Delete Permanently", systemImage: "trash.slash")
             }
         }
     }
 
-    // MARK: Selection bar
-
-    private var selectedItems: [MediaItem] { items.filter { selection.contains($0.id) } }
-
+    @ViewBuilder
     private var selectionBar: some View {
         let none = selection.isEmpty
-        return VStack(spacing: 0) {
-            Rectangle().fill(Color.paperRule).frame(height: 1)
-            HStack(alignment: .center, spacing: 4) {
-                Text(none ? "Select items" : "\(selection.count) selected")
-                    .font(.display(.headline))
-                    .foregroundStyle(none ? Color.secondary : Color.grease)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                BarAction(title: "Tag", systemImage: "number") { tagTargets = TagTargets(ids: Array(selection)) }
-                BarAction(title: "Album", systemImage: "rectangle.stack.badge.plus") { albumTargets = AlbumTargets(ids: Array(selection)) }
-                BarAction(title: "Keep", systemImage: "archivebox") { keep(selectedItems.compactMap(\.asset)) }
-
-                Menu {
-                    let assets = selectedItems.compactMap(\.asset)
-                    let keptOnly = selectedItems.filter { $0.asset == nil }.map(\.id)
-                    if !assets.isEmpty {
-                        Button {
-                            library.setFavorite(!assets.allSatisfy(\.isFavorite), for: assets)
-                        } label: { Label("Favorite / Unfavorite", systemImage: "heart") }
-                    }
-                    if albumID != nil {
-                        Button { removeFromAlbum(Array(selection)) } label: {
-                            Label("Remove from Album", systemImage: "rectangle.stack.badge.minus")
-                        }
-                    }
-                    if !assets.isEmpty {
-                        Button { moveOut(assets.map(\.localIdentifier)) } label: {
-                            Label("Keep in TagLens, Delete from Photos", systemImage: "archivebox.circle")
-                        }
-                        Button { albumTargets = AlbumTargets(ids: assets.map(\.localIdentifier), moveOut: true) } label: {
-                            Label("Move to Album, Delete from Photos", systemImage: "rectangle.stack.badge.plus")
-                        }
-                        Button(role: .destructive) {
-                            library.delete(assets) { ok in
-                                if ok { endSelection() }
-                            }
-                        } label: { Label("Delete from Photos", systemImage: "trash") }
-                    }
-                    if !keptOnly.isEmpty {
-                        Button(role: .destructive) { pendingPermanentDelete = keptOnly } label: {
-                            Label("Delete TagLens-Only Items", systemImage: "trash.slash")
-                        }
-                    }
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "ellipsis").font(.system(size: 19)).frame(height: 22)
-                        Text("More").font(.caption2.weight(.medium))
-                    }
-                    .frame(minWidth: 56, minHeight: 44)
-                }
-            }
+        Button { tagTargets = TagTargets(ids: Array(selection)) } label: { Image(systemName: "number") }
+            .accessibilityLabel("Tag")
             .disabled(none)
-            .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .padding(.vertical, 6)
-        }
-        .background(.bar)
+        Button { albumTargets = AlbumTargets(ids: Array(selection)) } label: { Image(systemName: "rectangle.stack.badge.plus") }
+            .accessibilityLabel("Add to Album")
+            .disabled(none)
+        Spacer()
+        Text(none ? "Select Items" : "\(selection.count) Selected")
+            .font(.headline)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+        Spacer()
+        Menu { actions(for: Array(selection)) } label: { Image(systemName: "ellipsis.circle") }
+            .accessibilityLabel("More Actions")
+            .disabled(none)
     }
 
-    // MARK: Actions
+    // MARK: Doing things
 
     private func endSelection() {
         selection.removeAll()
@@ -420,12 +455,13 @@ struct MediaGridView: View {
         let videos = items.reduce(0) { $0 + ($1.isVideo ? 1 : 0) }
         let photos = items.count - videos
         var parts: [String] = []
-        if photos > 0 { parts.append("\(photos.formatted()) photo\(photos == 1 ? "" : "s")") }
-        if videos > 0 { parts.append("\(videos.formatted()) video\(videos == 1 ? "" : "s")") }
-        return parts.joined(separator: " · ")
+        if photos > 0 { parts.append("\(photos.formatted()) Photo\(photos == 1 ? "" : "s")") }
+        if videos > 0 { parts.append("\(videos.formatted()) Video\(videos == 1 ? "" : "s")") }
+        return parts.joined(separator: ", ")
     }
 }
 
+/// Live rearranging: as a dragged photo passes over another, it takes that place.
 struct ReorderDropDelegate: DropDelegate {
     let targetID: String
     @Binding var dragging: String?
@@ -439,6 +475,24 @@ struct ReorderDropDelegate: DropDelegate {
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
 
     func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
+    }
+}
+
+/// Dropping on a section heading or its + tile moves the photo to the end of that section.
+struct SectionDropDelegate: DropDelegate {
+    let section: UUID?
+    @Binding var dragging: String?
+    let onDrop: ((String, UUID?) -> Void)?
+
+    func validateDrop(info: DropInfo) -> Bool { dragging != nil && onDrop != nil }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let id = dragging, let onDrop else { return false }
+        withAnimation(.easeInOut(duration: 0.2)) { onDrop(id, section) }
         dragging = nil
         return true
     }

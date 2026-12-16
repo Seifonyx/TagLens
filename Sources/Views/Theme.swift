@@ -75,21 +75,6 @@ enum EdgeFormat {
     static func frames(_ n: Int) -> String { "\(n.formatted()) item\(n == 1 ? "" : "s")" }
 }
 
-// MARK: - Navigation bar: paper ground
-
-enum Appearance {
-    static func apply() {
-        let nav = UINavigationBarAppearance()
-        nav.configureWithDefaultBackground()
-        let scroll = UINavigationBarAppearance()
-        scroll.configureWithTransparentBackground()
-        scroll.backgroundColor = UIColor.adaptive(light: 0xF7F6F2, dark: 0x161615)
-        UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().compactAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = scroll
-    }
-}
-
 // MARK: - Sprocket strip
 
 /// A row of sprocket holes, as on 35mm film.

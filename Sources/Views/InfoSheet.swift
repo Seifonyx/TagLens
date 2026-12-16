@@ -52,7 +52,7 @@ struct InfoSheet: View {
 
                 Section("Storage") {
                     row("Stored In", storageDescription)
-                    let names = albums.albums.filter { $0.itemIDs.contains(item.id) }.map(\.name)
+                    let names = albums.albums.filter { $0.allIDs.contains(item.id) }.map(\.name)
                     if !names.isEmpty { row("TagLens Albums", names.joined(separator: ", ")) }
                 }
 
