@@ -50,6 +50,8 @@ struct MediaGridView: View {
     var sectionTargets: [SectionTarget] = []
     var onMoveToSection: (([String], UUID?) -> Void)? = nil
     var onSectionCommand: ((UUID, SectionCommand) -> Void)? = nil
+    /// The screen's own options, shown in the ⋯ menu under Select.
+    var menu: AnyView? = nil
 
     @AppStorage("gridColumns") private var columnCount = 4
     @State private var selecting = false
@@ -59,6 +61,28 @@ struct MediaGridView: View {
     @State private var albumTargets: AlbumTargets?
     @State private var dragging: String?
     @State private var pendingPermanentDelete: [String] = []
+
+    /// One ⋯ menu per screen: Select first, then the screen's own options.
+    private var optionsMenu: some View {
+        Menu {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    selection.removeAll()
+                    selecting = true
+                }
+            } label: {
+                Label("Select", systemImage: "checkmark.circle")
+            }
+            .disabled(items.isEmpty)
+            if let menu {
+                Divider()
+                menu
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Options")
+    }
 
     private var groups: [GridSection] {
         sections ?? [GridSection(id: "all", items: items)]
@@ -110,14 +134,17 @@ struct MediaGridView: View {
                         selection = selection.count == items.count ? [] : Set(items.map(\.id))
                     }
                 }
-                Button(selecting ? "Done" : "Select") {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        selecting.toggle()
-                        selection.removeAll()
+                if selecting {
+                    Button("Done") {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            selecting = false
+                            selection.removeAll()
+                        }
                     }
+                    .fontWeight(.semibold)
+                } else {
+                    optionsMenu
                 }
-                .fontWeight(selecting ? .semibold : .regular)
-                .disabled(items.isEmpty && !selecting)
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 if selecting { selectionBar }

@@ -87,3 +87,24 @@ struct SettingsView: View {
         }
     }
 }
+
+/// The gear at the top left of every tab. Opens Settings & Updates.
+struct SettingsButton: View {
+    @EnvironmentObject private var updater: UpdateChecker
+    @EnvironmentObject private var kept: KeptStore
+    @EnvironmentObject private var albums: AlbumStore
+    @EnvironmentObject private var tagStore: TagStore
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: { Image(systemName: "gearshape") }
+            .accessibilityLabel("Settings")
+            .sheet(isPresented: $showing) {
+                SettingsView()
+                    .environmentObject(updater)
+                    .environmentObject(kept)
+                    .environmentObject(albums)
+                    .environmentObject(tagStore)
+            }
+    }
+}

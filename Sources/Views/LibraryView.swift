@@ -12,7 +12,6 @@ struct LibraryView: View {
     @AppStorage("newestFirst") private var newestFirst = true
     @AppStorage("gridColumns") private var columnCount = 4
     @State private var query = ""
-    @State private var showSettings = false
 
     private var filter: AssetFilter { AssetFilter(rawValue: filterRaw) ?? .all }
 
@@ -22,7 +21,8 @@ struct LibraryView: View {
                           emptyTitle: query.isEmpty ? "Nothing Here" : "No Matches",
                           emptyMessage: query.isEmpty
                             ? "No items match the \(filter.rawValue.lowercased()) filter."
-                            : "No photos are tagged with all of: \(TagStore.parse(query).map { "#" + $0 }.joined(separator: " "))")
+                            : "No photos are tagged with all of: \(TagStore.parse(query).map { "#" + $0 }.joined(separator: " "))"),
+                          menu: AnyView(optionItems))
                 .safeAreaInset(edge: .top, spacing: 0) { filterBar }
                 .navigationTitle("Library")
                 .navigationBarTitleDisplayMode(.inline)
@@ -34,9 +34,8 @@ struct LibraryView: View {
                     }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) { optionsMenu }
+                    ToolbarItem(placement: .navigationBarLeading) { SettingsButton() }
                 }
-                .sheet(isPresented: $showSettings) { SettingsView().environmentObject(updater).environmentObject(kept).environmentObject(albums).environmentObject(tagStore) }
         }
     }
 
@@ -78,20 +77,20 @@ struct LibraryView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Color.paperRule).frame(height: 1) }
     }
 
-    private var optionsMenu: some View {
-        Menu {
+    @ViewBuilder
+    private var optionItems: some View {
             Picker("Sort", selection: $newestFirst) {
                 Label("Newest First", systemImage: "arrow.down").tag(true)
                 Label("Oldest First", systemImage: "arrow.up").tag(false)
             }
+            .pickerStyle(.menu)
             Picker("Grid Size", selection: $columnCount) {
                 Text("3 Columns").tag(3)
                 Text("4 Columns").tag(4)
                 Text("5 Columns").tag(5)
                 Text("6 Columns").tag(6)
             }
-            Divider()
-            Button { showSettings = true } label: { Label("Settings & Updates", systemImage: "gearshape") }
+            .pickerStyle(.menu)
             if library.status == .limited {
                 Divider()
                 Button {
@@ -100,10 +99,6 @@ struct LibraryView: View {
                     Label("Choose More Photos…", systemImage: "plus.rectangle.on.rectangle")
                 }
             }
-        } label: {
-            Image(systemName: "slider.horizontal.3")
-        }
-        .accessibilityLabel("View Options")
     }
 
     // MARK: Filtering

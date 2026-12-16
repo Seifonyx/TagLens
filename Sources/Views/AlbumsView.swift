@@ -11,7 +11,6 @@ struct AlbumsView: View {
 
     @State private var creating = false
     @State private var newName = ""
-    @State private var showSettings = false
     @State private var renamingID: UUID?
     @State private var renameText = ""
     @State private var deletingID: UUID?
@@ -73,8 +72,7 @@ struct AlbumsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
+                    SettingsButton()
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { startCreate() } label: { Image(systemName: "plus") }
@@ -104,9 +102,6 @@ struct AlbumsView: View {
                 }
             } message: {
                 Text("Photos stay in your Photos library. Copies of photos you already deleted from Photos stay under Kept in TagLens.")
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView().environmentObject(updater).environmentObject(kept).environmentObject(albums).environmentObject(tagStore)
             }
             .navigationDestination(isPresented: $demoOpen) {
                 if let id = albums.albums.first?.id { TagLensAlbumScreen(albumID: id) }
@@ -279,12 +274,10 @@ struct TagLensAlbumScreen: View {
                           onMoveToSection: { ids, section in
                               withAnimation(.easeInOut(duration: 0.2)) { albums.move(ids, toSection: section, inAlbum: albumID) }
                           },
-                          onSectionCommand: { id, command in handle(command, section: id) })
+                          onSectionCommand: { id, command in handle(command, section: id) },
+                          menu: AnyView(menuItems(album, items: flat)))
                 .navigationTitle(album.name)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) { menu(album, items: flat) }
-                }
                 .sheet(item: $picking) { target in
                     LibraryPickerSheet(title: "Add to \(target.title)", excluded: Set(album.allIDs)) { ids in
                         add(ids, section: target.section)
@@ -390,8 +383,8 @@ struct TagLensAlbumScreen: View {
         sectionPrompt = nil
     }
 
-    private func menu(_ album: TagLensAlbum, items: [MediaItem]) -> some View {
-        Menu {
+    @ViewBuilder
+    private func menuItems(_ album: TagLensAlbum, items: [MediaItem]) -> some View {
             Button { picking = PickTarget(section: nil, title: album.name) } label: {
                 Label("Add Photos", systemImage: "plus")
             }
@@ -410,6 +403,7 @@ struct TagLensAlbumScreen: View {
                     Label(sort.title, systemImage: sort.icon).tag(sort)
                 }
             }
+            .pickerStyle(.menu)
             Divider()
             Button {
                 renameText = album.name
@@ -418,10 +412,6 @@ struct TagLensAlbumScreen: View {
             Button(role: .destructive) { confirmDelete = true } label: {
                 Label("Delete Album", systemImage: "trash")
             }
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
-        .accessibilityLabel("Album Options")
     }
 
     private func add(_ ids: [String], section: UUID?) {

@@ -14,14 +14,10 @@ struct TagGridScreen: View {
         MediaGridView(items: items,
                       emptyTitle: tag == nil ? "All tagged" : "No photos",
                       emptyMessage: tag == nil ? "Every item has at least one tag." : "",
-                      onMove: moveHandler(current: items))
+                      onMove: moveHandler(current: items),
+                      menu: tag.map { AnyView(sortItems($0, items: items)) })
             .navigationTitle(tag.map { "#" + $0 } ?? "Untagged")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if let tag { sortMenu(tag, items: items) }
-                }
-            }
     }
 
     private var items: [MediaItem] {
@@ -57,8 +53,7 @@ struct TagGridScreen: View {
         }
     }
 
-    private func sortMenu(_ tag: String, items: [MediaItem]) -> some View {
-        Menu {
+    private func sortItems(_ tag: String, items: [MediaItem]) -> some View {
             Picker("Sort", selection: Binding(get: { albums.sort(forTag: tag) }, set: { newSort in
                 if newSort == .custom { albums.setOrder(items.map(\.id), forTag: tag) }
                 albums.setSort(newSort, forTag: tag)
@@ -67,9 +62,6 @@ struct TagGridScreen: View {
                     Label(sort.title, systemImage: sort.icon).tag(sort)
                 }
             }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down")
-        }
-        .accessibilityLabel("Sort")
+            .pickerStyle(.menu)
     }
 }

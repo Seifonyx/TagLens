@@ -118,6 +118,7 @@ struct TagsView: View {
             .navigationTitle("Tags")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) { SettingsButton() }
                 ToolbarItem(placement: .navigationBarTrailing) { menu }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
